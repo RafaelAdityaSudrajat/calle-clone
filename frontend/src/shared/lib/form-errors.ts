@@ -17,7 +17,7 @@ export const getValidationErrors = (error: unknown) => {
 
 /**
  * Memetakan error backend ke form. Return true jika sudah ditangani (tidak perlu toast).
- *  1. codeMap  : error bisnis berdasarkan `code` (SKU_DUPLICATE, CONFLICT, ...)
+ *  1. codeMap  : error bisnis berdasarkan `code`
  *  2. fieldMap : error validasi Zod backend, nama field backend → nama field form
  *     (field yang tidak dikenal masuk ke `root.server`)
  */
