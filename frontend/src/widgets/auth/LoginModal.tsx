@@ -1,79 +1,70 @@
-import PopupAuthCardLayout from "../../features/auth/ui/PopupAuthCardLayout";
+import { useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom"; // v7: dari "react-router"
 import {
-  loginSchema,
-  type LoginInput,
-} from "../../features/auth/login/model/LoginScema";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
-
-import { useAuthModal } from "../../features/auth/ui/AuthModalContext";
-import HeaderPopupAuth from "../../features/auth/ui/HeaderPopupAuth";
-import FormLogin from "../../features/auth/login/ui/FormLogin";
-import { useLogin } from "../../features/auth/login/model/use-login";
+  getPostLoginPath,
+  useSessionStore,
+  type SessionUser,
+} from "@/entities/session";
+import { useAuthDialogStore } from "@/features/auth/model/auth-dialog.store";
+import { LoginForm } from "@/features/auth-login";
+import { Modal } from "@/shared/ui";
 
 const LoginModal = () => {
-  const [showPassword, setShowPassword] = useState<boolean>(false);
-  const { handleActiveAuthPopup } = useAuthModal();
-  const { login, isLoading, error } = useLogin();
+  const navigate = useNavigate();
+  const location = useLocation();
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isValid, isSubmitting },
-  } = useForm<LoginInput>({
-    resolver: zodResolver(loginSchema),
-    mode: "onChange", // penting
-  });
+  const open = useAuthDialogStore((s) => s.activeAuthPopup === "login");
+  const setPopup = useAuthDialogStore((s) => s.setPopup);
+  const sessionStatus = useSessionStore((s) => s.status);
 
-  const handleShowPassword = () => {
-    setShowPassword((prev) => !prev);
-  };
+  // ProtectedRoute menyimpan halaman tujuan di router state saat mengalihkan ke /account.
+  const hasRedirectIntent = Boolean(
+    (location.state as { from?: unknown } | null)?.from,
+  );
 
-  const onSubmit = async (data: LoginInput) => {
-    await login(data);
+  // Dialihkan oleh guard: buka dialog login otomatis.
+  useEffect(() => {
+    if (hasRedirectIntent && sessionStatus === "unauthenticated")
+      setPopup("login");
+  }, [hasRedirectIntent, sessionStatus, setPopup]);
+
+  const handleSuccess = (user: SessionUser) => {
+    setPopup(null);
+    // Dari guard: lanjut ke halaman tujuan. Login biasa: tetap di halaman ini.
+    if (hasRedirectIntent) {
+      navigate(getPostLoginPath(user, location.state), { replace: true });
+    }
   };
 
   return (
-    <PopupAuthCardLayout>
-      {/* Header */}
-      <HeaderPopupAuth label="Log in" />
-      {/* Input */}
-      <FormLogin
-        register={register}
-        errors={errors}
-        isValid={isValid}
-        IsSubmit={isSubmitting || isLoading}
-        handleSubmit={handleSubmit}
-        showPassword={showPassword}
-        handleShowPassword={handleShowPassword}
-        onSubmit={onSubmit}
-      />
+    <Modal
+      open={open}
+      onOpenChange={(next) => !next && setPopup(null)}
+      title="Masuk"
+      description="Masuk ke akunmu untuk melanjutkan."
+    >
+      <LoginForm onSuccess={handleSuccess} />
 
-      {/* Button */}
-
-      {/* Signup */}
-      <p className="mt-6 text-sm text-center text-gray-700">
-        Don't have account?{" "}
-        <span
-          className="font-semibold cursor-pointer hover:underline"
-          onClick={() => handleActiveAuthPopup("register")}
+      <div className="mt-5 space-y-2 text-sm text-center text-gray-600">
+        <button
+          type="button"
+          onClick={() => setPopup("forgot-password")}
+          className="font-medium text-indigo-600 hover:underline"
         >
-          Signup here
-        </span>
-      </p>
-
-      {/* Footer */}
-      <p className="text-[12px] text-gray-500 text-center mt-6 leading-snug">
-        This site is protected by reCAPTCHA and the Google{" "}
-        <span className="underline cursor-pointer">Privacy Policy</span> and{" "}
-        <span className="underline cursor-pointer">Terms of Service</span>.
-      </p>
-
-      {error && (
-        <p className="mb-4 text-xs text-center text-red-500">{error}</p>
-      )}
-    </PopupAuthCardLayout>
+          Lupa password?
+        </button>
+        <p>
+          Belum punya akun?{" "}
+          <button
+            type="button"
+            onClick={() => setPopup("register")}
+            className="font-semibold text-indigo-600 hover:underline"
+          >
+            Daftar di sini
+          </button>
+        </p>
+      </div>
+    </Modal>
   );
 };
 

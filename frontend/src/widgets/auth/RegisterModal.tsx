@@ -1,74 +1,66 @@
-import PopupAuthCardLayout from "../../features/auth/ui/PopupAuthCardLayout";
-import { useForm } from "react-hook-form";
-import {
-  registerSchema,
-  type RegisterInput,
-} from "../../features/auth/register/model/RegisterSchema";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { useAuthModal } from "../../features/auth/ui/AuthModalContext";
-import HeaderPopupAuth from "../../features/auth/ui/HeaderPopupAuth";
-import FormRegister from "../../features/auth/register/ui/FormRegister";
-import { useRegister } from "@/features/auth/register/model/use-register"; // ← tambah ini
+import { useAuthDialogStore } from "@/features/auth/model/auth-dialog.store";
+import { RegisterForm } from "@/features/auth-register";
+import { Button, Modal } from "@/shared/ui";
 
 const RegisterModal = () => {
-  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const open = useAuthDialogStore((s) => s.activeAuthPopup === "register");
+  const setPopup = useAuthDialogStore((s) => s.setPopup);
+  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
 
-  const { handleActiveAuthPopup } = useAuthModal();
-  const { register: registerUser, isLoading, error } = useRegister();
+  const handleOpenChange = (next: boolean) => {
+    if (next) return;
+    setPopup(null);
+    setRegisteredEmail(null); // dialog dibuka lagi = mulai dari form kosong
+  };
 
-  const handleShowPassword = () => setShowPassword((prev) => !prev);
-
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isValid, isSubmitting },
-  } = useForm<RegisterInput>({
-    resolver: zodResolver(registerSchema),
-    mode: "onChange",
-  });
-
-  const onSubmit = async (data: RegisterInput) => {
-    await registerUser(data);
+  const switchToLogin = () => {
+    setRegisteredEmail(null);
+    setPopup("login");
   };
 
   return (
-    <PopupAuthCardLayout>
-      <div className="w-full max-w-md bg-white rounded-xl">
-        <HeaderPopupAuth label="Register" />
-
-        <p className="mb-6 text-xs leading-relaxed text-black">
-          Create account to be our member to earn points, get free vouchers, and
-          hear our news earlier.
-        </p>
-
-        <FormRegister
-          register={register}
-          errors={errors}
-          isValid={isValid}
-          IsSubmit={isSubmitting || isLoading}
-          handleSubmit={handleSubmit}
-          showPassword={showPassword}
-          handleShowPassword={handleShowPassword}
-          onSubmit={onSubmit}
-        />
-
-        {/* Global error dari server, misal email sudah terdaftar */}
-        {error && (
-          <p className="mt-4 text-xs text-center text-red-500">{error}</p>
-        )}
-
-        <p className="pt-2 text-sm text-center text-gray-600">
-          Already have account?{" "}
-          <span
-            className="font-medium text-gray-800 cursor-pointer hover:underline"
-            onClick={() => handleActiveAuthPopup("login")}
-          >
-            Login here
-          </span>
-        </p>
-      </div>
-    </PopupAuthCardLayout>
+    <Modal
+      open={open}
+      onOpenChange={handleOpenChange}
+      title={registeredEmail ? "Cek email kamu" : "Buat akun"}
+      description={
+        registeredEmail
+          ? "Satu langkah lagi untuk mengaktifkan akunmu."
+          : "Daftar untuk mengumpulkan poin, mendapat voucher, dan kabar terbaru lebih awal."
+      }
+    >
+      {registeredEmail ? (
+        <div className="space-y-4">
+          <p className="text-sm text-gray-700">
+            Kami mengirim tautan verifikasi ke{" "}
+            <strong>{registeredEmail}</strong>. Cek kotak masuk dan folder spam.
+            Tautan berlaku 24 jam.
+          </p>
+          <p className="text-xs text-gray-500">
+            Belum menerima email? Masuk dengan akunmu, lalu kirim ulang dari
+            halaman akun.
+          </p>
+          <Button className="w-full" onClick={switchToLogin}>
+            Masuk
+          </Button>
+        </div>
+      ) : (
+        <>
+          <RegisterForm onSuccess={(user) => setRegisteredEmail(user.email)} />
+          <p className="mt-5 text-sm text-center text-gray-600">
+            Sudah punya akun?{" "}
+            <button
+              type="button"
+              onClick={switchToLogin}
+              className="font-semibold text-indigo-600 hover:underline"
+            >
+              Masuk di sini
+            </button>
+          </p>
+        </>
+      )}
+    </Modal>
   );
 };
 

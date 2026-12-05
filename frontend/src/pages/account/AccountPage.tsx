@@ -1,12 +1,18 @@
 import LayoutSecondary from "@/widgets/layout/LayoutSecondary";
-import AccountAction from "../../widgets/account/AccountAction";
-import TabsCard from "../../widgets/account/TabsCard";
+// import AccountAction from "../../widgets/account/AccountAction";
 import LoginModal from "@/widgets/auth/LoginModal";
 import RegisterModal from "@/widgets/auth/RegisterModal";
-import { useAuthModal } from "@/features/auth/ui/AuthModalContext";
+import { useSessionStore } from "@/entities/session";
+import { LogoutButton } from "@/features/auth-logout";
+import { useAuthDialogStore } from "@/features/auth/model/auth-dialog.store";
+import { VerifyEmailBanner } from "@/widgets/verify-email-banner";
+import ForgotPasswordModal from "@/widgets/auth/ForgotPasswordModal";
+import TabsCard from "@/widgets/account/TabsCard";
+import { Link } from "react-router-dom";
 
 export default function AccountPage() {
-  const { activeAuthPopup } = useAuthModal();
+  const user = useSessionStore((s) => s.user);
+  const setPopup = useAuthDialogStore((s) => s.setPopup);
 
   return (
     <LayoutSecondary>
@@ -16,6 +22,10 @@ export default function AccountPage() {
           <h1 className="mb-6 text-xl font-semibold text-gray-800">
             My Account
           </h1>
+
+          <div className="mb-4">
+            <VerifyEmailBanner />
+          </div>
 
           <div className="flex flex-col gap-4 p-3 bg-white border border-gray-200 rounded-lg shado w-sm md:flex-row md:items-center md:justify-between">
             {/* Promo Card */}
@@ -31,20 +41,45 @@ export default function AccountPage() {
             </div>
 
             {/* Account Action */}
-            <AccountAction />
+
+            {user ? (
+              <div className="flex items-center justify-between max-w-md gap-3 p-3 mx-auto mt-4 text-sm bg-white border rounded-lg">
+                <span>Masuk sebagai {user.email}</span>
+                <Link
+                  to="/account/security"
+                  className="px-4 py-1 text-sm font-medium transition border border-gray-300 rounded-lg hover:bg-gray-100"
+                >
+                  Keamanan
+                </Link>
+                <LogoutButton />
+              </div>
+            ) : (
+              <div className="flex gap-3 text-xs">
+                <button
+                  className="px-5 py-2 font-medium transition border border-gray-300 rounded-full hover:bg-gray-100"
+                  onClick={() => setPopup("login")}
+                >
+                  Login
+                </button>
+                <button
+                  className="px-5 py-2 font-medium text-white transition bg-black rounded-full hover:opacity-90"
+                  onClick={() => setPopup("register")}
+                >
+                  Register
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Orders Card */}
           <TabsCard />
         </div>
       </div>
-
       {/* login modal pop up */}
-
-      {activeAuthPopup === "login" && <LoginModal />}
-
+      <LoginModal /> {/* tidak lagi bersyarat */}
       {/* Register modal pop up */}
-      {activeAuthPopup === "register" && <RegisterModal />}
+      <RegisterModal />
+      <ForgotPasswordModal />
     </LayoutSecondary>
   );
 }
