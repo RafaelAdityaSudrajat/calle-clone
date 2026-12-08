@@ -15,7 +15,7 @@ export default function AccountPage() {
   const setPopup = useAuthDialogStore((s) => s.setPopup);
 
   return (
-    <LayoutSecondary>
+    <>
       <div className="flex justify-center min-h-screen pt-3 bg-gray-100">
         <div className="px-4 lg:w-[55%] mx-auto">
           {/* Title */}
@@ -80,6 +80,6 @@ export default function AccountPage() {
       {/* Register modal pop up */}
       <RegisterModal />
       <ForgotPasswordModal />
-    </LayoutSecondary>
+    </>
   );
 }

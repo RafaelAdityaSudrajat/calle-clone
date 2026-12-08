@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"; // BARU
 import { Prisma } from "../../generated/prisma";
 import {
   deleteFromCloudinary,
@@ -27,6 +28,7 @@ import {
   toUpdateStockResponse,
   toVariantDetail,
   UnpublishProductResponse,
+  UpdateImageColorResponse, // BARU
   UpdateProductResponse,
   UpdateStockResponse,
   UpdateVariantResponse,
@@ -44,27 +46,6 @@ import {
   UpdateVariantBodyInput,
 } from "./product_v2.schema";
 
-/**
- * Mendeteksi pelanggaran foreign-key khusus `categoryId`.
- *
- * Kenapa fungsi ini ada:
- *  - Pre-check `findUnique` memberi feedback cepat & benar untuk kasus umum.
- *  - Di antara pre-check dan insert, admin lain bisa menghapus kategori.
- *    FK DB (`ON DELETE RESTRICT`) akan menolak insert dengan P2003,
- *    sehingga integritas data tetap terjaga. Tanpa mapping ini, client
- *    akan menerima `VALIDATION_ERROR` (400) generik — padahal kontrak
- *    API mewajibkan `CATEGORY_NOT_FOUND` (404).
- *
- * Strategi pencocokan:
- *  - `err.code === "P2003"` — kegagalan foreign-key constraint.
- *  - Cek `field_name` atau `constraint` di meta. Prisma mengisi `field_name`
- *    untuk pelanggaran FK (`Product_categoryId_fkey`); kita cek keduanya
- *    sebagai defensive terhadap perbedaan versi Prisma minor.
- *  - Regex `/category/i` — kalau nanti `Product` punya FK lain (mis. relasi
- *    entitas baru), kita hanya menangkap pelanggaran FK kategori di sini.
- *    P2003 lain akan diteruskan ke error handler generik.
- */
-
 interface PublishSnapshot {
   id: string;
   status: "DRAFT" | "ACTIVE" | "INACTIVE";
@@ -80,15 +61,53 @@ interface PublishFailure {
 
 type PublishEntryStatus = "DRAFT" | "INACTIVE";
 
+// ── BARU: Helper slug & normalisasi warna gambar ───────────────────
+
+function slugifyProductName(name: string): string {
+  // BARU
+  const base = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 180)
+    .replace(/-+$/g, "");
+
+  return base || "product";
+}
+
+function appendSlugSuffix(baseSlug: string): string {
+  // BARU
+  return `${baseSlug}-${randomBytes(3).toString("hex")}`;
+}
+
+function isSlugUniqueViolation(err: unknown): boolean {
+  // BARU
+  if (!isPrismaUniqueViolation(err)) return false;
+
+  const haystack = [
+    err.message ?? "",
+    typeof err.meta?.target === "string" ? err.meta.target : "",
+    Array.isArray(err.meta?.target)
+      ? err.meta.target.map(String).join(" ")
+      : "",
+    typeof err.meta?.constraint === "string" ? err.meta.constraint : "",
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  return haystack.includes("slug");
+}
+
+function normalizeImageColor(color?: string | null): string | null {
+  // BARU
+  const trimmed = color?.trim();
+  return trimmed ? trimmed.toUpperCase() : null;
+}
+
 // ── Helper: read snapshot ──────────────────────────────────────────
-// Query dipisah (bukan inline) karena dipakai 2x:
-//   1. Initial read (advisory) — untuk friendly multi-error cepat.
-//   2. Re-read (disambiguasi) — setelah `$executeRaw` affected=0,
-//      untuk menghasilkan error yang akurat terhadap state SEKARANG,
-//      bukan state lama yang sudah basi.
-//
-// `variants.deletedAt: null` di nested where → varian soft-deleted
-// tidak ikut dihitung (BR-14).
 export async function readPublishSnapshot(
   id: string,
 ): Promise<PublishSnapshot | null> {
@@ -110,21 +129,11 @@ export async function readPublishSnapshot(
 }
 
 // ── Helper: validasi BR-07 ─────────────────────────────────────────
-// Mengumpulkan SEMUA kegagalan (bukan throw di yang pertama) —
-// BR-08 + EC-PM-B6: admin bisa perbaiki semua sekaligus.
-//
-// Urutan stabil untuk test & UX:
-//   1. PRODUCT_NEEDS_VARIANT       (fondasi)
-//   2. INVALID_PRICE               (properti varian)
-//   3. PRODUCT_NEEDS_IMAGE         (kebutuhan visual)
-//   4. PRODUCT_NEEDS_PRIMARY_IMAGE (turunan)
-//   5. CATEGORY_REQUIRED           (metadata)
 export function collectPublishFailures(
   snapshot: PublishSnapshot,
 ): PublishFailure[] {
   const failures: PublishFailure[] = [];
 
-  // 1. Minimal 1 varian aktif
   if (snapshot.variants.length === 0) {
     failures.push({
       code: "PRODUCT_NEEDS_VARIANT",
@@ -132,11 +141,6 @@ export function collectPublishFailures(
     });
   }
 
-  // 2. Semua harga > 0
-  //    `Number()` untuk handle Prisma Decimal & number. DB sudah punya
-  //    CHECK (price > 0) — guard defensive terhadap bypass / bug input.
-  //    Perbandingan authoritative tetap dilakukan Postgres di WHERE
-  //    `$executeRaw` (presisi DECIMAL penuh).
   if (snapshot.variants.some((v) => Number(v.price) <= 0)) {
     failures.push({
       code: "INVALID_PRICE",
@@ -144,9 +148,6 @@ export function collectPublishFailures(
     });
   }
 
-  // 3 & 4. Minimal 1 gambar & 1 primary (EC-PM-B3)
-  //    Tanpa gambar sama sekali → dua-duanya gagal.
-  //    Gambar ada tapi tanpa primary (edge) → hanya primary.
   if (snapshot.images.length === 0) {
     failures.push({
       code: "PRODUCT_NEEDS_IMAGE",
@@ -163,7 +164,6 @@ export function collectPublishFailures(
     });
   }
 
-  // 5. Kategori terisi (BR-24)
   if (snapshot.categoryId === null) {
     failures.push({
       code: "CATEGORY_REQUIRED",
@@ -181,8 +181,6 @@ async function assertPublishableAndGetSnapshot(
   const snapshot = await readPublishSnapshot(id);
   if (!snapshot) throw ProductErrors.productNotFound();
 
-  // Keputusan #1: publish dari DRAFT, republish dari INACTIVE.
-  // Status lain (sudah ACTIVE, atau mismatch) → INVALID_STATUS_TRANSITION.
   if (snapshot.status !== fromStatus) {
     throw ProductErrors.invalidStatusTransition(snapshot.status, "ACTIVE");
   }
@@ -195,20 +193,6 @@ async function assertPublishableAndGetSnapshot(
   return snapshot;
 }
 
-/**
- * Disambiguasi setelah `$executeRaw` mengembalikan affected=0.
- *
- * Tiga kemungkinan penyebab WHERE tidak match:
- *  1. Produk tidak ada / soft-deleted → PRODUCT_NOT_FOUND.
- *  2. Status berubah (mis. publish concurrent) → INVALID_STATUS_TRANSITION.
- *  3. Syarat BR-07 baru gagal (mis. varian dihapus di tengah) → multi-error.
- *
- * Re-read snapshot untuk menghasilkan error yang akurat terhadap
- * state SEKARANG, bukan snapshot basi saat read awal.
- *
- * Return type `Promise<never>` karena fungsi ini SELALU throw —
- * memudahkan caller cukup `return disambiguateTransitionFailure(...)`.
- */
 async function disambiguateTransitionFailure(
   id: string,
   fromStatus: PublishEntryStatus,
@@ -223,9 +207,6 @@ async function disambiguateTransitionFailure(
     throw ProductErrors.publishValidationFailed(currentFailures);
   }
 
-  // Defensive — tidak reachable secara logika. Artinya siklus
-  // DRAFT→X→DRAFT sangat sempit (atau bug di WHERE). Fail-closed,
-  // jangan return sukses palsu.
   throw new AppError(
     "Status transition race detected; please retry",
     500,
@@ -233,9 +214,6 @@ async function disambiguateTransitionFailure(
   );
 }
 
-/**
- * Deteksi Prisma unique violation (P2002). Defensive type guard.
- */
 function isPrismaUniqueViolation(
   err: unknown,
 ): err is Prisma.PrismaClientKnownRequestError {
@@ -244,33 +222,6 @@ function isPrismaUniqueViolation(
   );
 }
 
-/**
- * Map Prisma `P2002` ke error code spesifik sesuai constraint yang
- * dilanggar.
- *
- * Dua unique constraint di tabel ProductVariant:
- *
- *  1. `ProductVariant_sku_key`
- *     - UNIQUE (sku), TANPA partial filter
- *     - Meliputi varian soft-deleted (BR-12, EC-PM-C13)
- *     - Pelanggaran → SKU_DUPLICATE (409)
- *
- *  2. `ProductVariant_product_size_color_active_key`
- *     - UNIQUE (product_id, COALESCE(size,''), COALESCE(color,''))
- *       WHERE deleted_at IS NULL
- *     - Hanya varian AKTIF (DD-PM-08)
- *     - Pelanggaran → VARIANT_DUPLICATE (409)
- *
- * Format meta P2002 berbeda antar versi Prisma:
- *  - Versi lama: meta.target = string[] (nama kolom)
- *  - Versi baru (Postgres): meta.constraint = nama constraint/index
- *
- * Cek keduanya (defensive) — jangan andalkan satu format.
- *
- * Fallback: kalau tidak match pola apa pun (bisa jadi ada unique
- * constraint baru di masa depan), default ke VARIANT_DUPLICATE
- * (lebih baik 409 yang generik daripada 500 yang menakutkan user).
- */
 async function mapVariantUniqueViolation(
   err: Prisma.PrismaClientKnownRequestError,
   input: { sku?: string; size?: string | null; color?: string | null },
@@ -292,15 +243,11 @@ async function mapVariantUniqueViolation(
     return ProductErrors.variantDuplicate();
   }
 
-  // Fallback — hanya cek SKU kalau input.sku adalah string (create:
-  // selalu; update: hanya kalau user mengirim field sku).
   if (typeof input.sku === "string") {
     const found = await prisma.productVariant.findUnique({
       where: { sku: input.sku },
       select: { id: true },
     });
-    // Self-exclusion: kalau yang ditemukan row kita sendiri, bukan
-    // konflik SKU — kemungkinan P2002 dipicu oleh constraint lain.
     if (found && found.id !== excludeId) return ProductErrors.skuDuplicate();
   }
 
@@ -311,7 +258,6 @@ export async function createProductService(
   input: CreateProductInput,
   adminId: string,
 ): Promise<CreateProductResponse> {
-  // Fast path: fail early with a clear error for the common case.
   if (input.category_id) {
     const categoryExists = await prisma.category.findUnique({
       where: { id: input.category_id },
@@ -320,62 +266,62 @@ export async function createProductService(
     if (!categoryExists) throw ProductErrors.categoryNotFound();
   }
 
-  try {
-    const row = await prisma.product.create({
-      data: {
-        name: input.name,
-        description: input.description,
-        categoryId: input.category_id,
-        status: "DRAFT",
-        createdBy: adminId,
-        updatedBy: adminId,
-      },
-      select: {
-        id: true,
-        name: true,
-        description: true,
-        categoryId: true,
-        status: true,
-        createdBy: true,
-        createdAt: true,
-      },
-    });
+  const baseSlug = slugifyProductName(input.name); // BARU
+  const MAX_SLUG_ATTEMPTS = 5; // BARU
 
-    return toCreateProductResponse(row);
-  } catch (err) {
-    // Race path: kalau insert gagal karena FK dan kategori memang sudah tidak ada.
-    if (input.category_id && (err as any)?.code === "P2003") {
-      const stillExists = await prisma.category.findUnique({
-        where: { id: input.category_id },
-        select: { id: true },
+  for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt++) {
+    // BARU
+    const candidateSlug = attempt === 0 ? baseSlug : appendSlugSuffix(baseSlug); // BARU
+
+    try {
+      const row = await prisma.product.create({
+        data: {
+          name: input.name,
+          slug: candidateSlug, // BARU
+          description: input.description,
+          categoryId: input.category_id,
+          status: "DRAFT",
+          createdBy: adminId,
+          updatedBy: adminId,
+        },
+        select: {
+          id: true,
+          name: true,
+          slug: true, // BARU
+          description: true,
+          categoryId: true,
+          status: true,
+          createdBy: true,
+          createdAt: true,
+        },
       });
-      if (!stillExists) throw ProductErrors.categoryNotFound();
+
+      return toCreateProductResponse(row);
+    } catch (err) {
+      if (isSlugUniqueViolation(err) && attempt < MAX_SLUG_ATTEMPTS - 1) {
+        // BARU
+        continue; // BARU
+      } // BARU
+
+      if (input.category_id && (err as any)?.code === "P2003") {
+        const stillExists = await prisma.category.findUnique({
+          where: { id: input.category_id },
+          select: { id: true },
+        });
+        if (!stillExists) throw ProductErrors.categoryNotFound();
+      }
+      throw err;
     }
-    throw err;
-  }
+  } // BARU
+
+  throw new AppError(
+    // BARU
+    "Failed to generate unique product slug; please retry",
+    500,
+    "INTERNAL_ERROR",
+  );
 }
 
-/**
- * Susun WHERE clause untuk list produk dari query tervalidasi.
- *
- * Aturan:
- *  - Default menyembunyikan produk soft-deleted (BR-05).
- *  - `include_deleted=true` menampilkan SEMUA (live + soft-deleted) —
- *    dipakai admin untuk audit/recovery. Restore out of scope MVP.
- *  - `status` filter independen dari `include_deleted`.
- *  - `search` mencocokkan nama produk ATAU SKU varian aktif
- *    (DD-PM-14). Varian soft-deleted tidak ikut supaya pencarian
- *    mencerminkan inventory yang masih dijual.
- *  - `mode: 'insensitive'` → Postgres ILIKE (NFR-PM-13).
- *
- * Keamanan:
- *  - Seluruh nilai user di-parameterize Prisma → tidak ada SQL injection.
- *  - Karakter `%` / `_` di input DIPERLAKUKAN sebagai wildcard SQL LIKE.
- *    Ini bukan celah keamanan (input tetap ter-bind), tapi bisa
- *    menghasilkan false-positive. Mis. search `"50%"` akan cocok
- *    ke `"50"`, `"500"`, dst. Untuk MVP diterima; kalau perlu escape,
- *    gunakan raw query dengan `ESCAPE` clause.
- */
 function buildListWhere(query: ListProductsQuery): Prisma.ProductWhereInput {
   const where: Prisma.ProductWhereInput = {};
 
@@ -416,10 +362,6 @@ export async function getListProductService(
 
   return prisma.$transaction(
     async (tx) => {
-      // Query 1: baris halaman ini.
-      // `select` subset — hanya field yang dipakai DTO.
-      // `images.take: 1` aman karena partial unique index di
-      // (`product_id`) WHERE `is_primary = true` menjamin ≤ 1 baris.
       const rows = await tx.product.findMany({
         where,
         orderBy: { createdAt: "desc" },
@@ -428,6 +370,7 @@ export async function getListProductService(
         select: {
           id: true,
           name: true,
+          slug: true, // BARU
           status: true,
           createdAt: true,
           updatedAt: true,
@@ -440,13 +383,8 @@ export async function getListProductService(
         },
       });
 
-      // Query 2: total terfilter (independen dari page/limit).
       const total = await tx.product.count({ where });
 
-      // Query 3: stats varian aktif untuk halaman ini.
-      // Varian soft-deleted dikecualikan (BR-14).
-      // Guard `length === 0` menghindari round-trip sia-sia
-      // saat page melewati total.
       const productIds = rows.map((r) => r.id);
       const statsRows =
         productIds.length === 0
@@ -492,15 +430,15 @@ export async function getProductDetailService(
   const product = await prisma.product.findFirst({
     where: {
       id,
-      // Filter di level DB: kalau include_deleted=false, produk
-      // soft-deleted diperlakukan seolah tidak ada → 404.
       ...(query.include_deleted ? {} : { deletedAt: null }),
     },
     select: {
       id: true,
       name: true,
+      slug: true, // BARU
       description: true,
       status: true,
+      publishedAt: true, // BARU
       createdBy: true,
       updatedBy: true,
       createdAt: true,
@@ -508,34 +446,28 @@ export async function getProductDetailService(
       category: { select: { id: true, name: true } },
 
       variants: {
-        // include_deleted=false → hanya varian aktif (BR-14).
-        // include_deleted=true  → semua varian (audit).
         where: query.include_deleted ? {} : { deletedAt: null },
-        // Urutan deterministik: paling lama dulu. Client yang butuh
-        // sort lain (size/color) tinggal sort di UI — API tidak
-        // memaksakan business ordering.
         orderBy: { createdAt: "asc" },
         select: {
           id: true,
           sku: true,
           size: true,
           color: true,
-          price: true, // Prisma.Decimal — mapper yang konversi
+          price: true,
           stock: true,
-          deletedAt: true, // dibutuhkan mapper untuk `deleted_at`
+          deletedAt: true,
         },
       },
 
       images: {
-        // Gambar tidak punya soft-delete (DD-PM-12) — selalu tampil
-        // semua. Tidak ada filter `deletedAt`.
         orderBy: [
-          { isPrimary: "desc" }, // primary di depan
-          { sortOrder: "asc" }, // lalu sesuai urutan tampil
-          { createdAt: "asc" }, // tiebreaker deterministik
+          { isPrimary: "desc" },
+          { sortOrder: "asc" },
+          { createdAt: "asc" },
         ],
         select: {
           id: true,
+          color: true, // BARU
           url: true,
           isPrimary: true,
           sortOrder: true,
@@ -556,7 +488,6 @@ export async function updateProductService(
 ): Promise<UpdateProductResponse> {
   const { name, description, category_id } = input;
 
-  // Defense-in-depth: schema .refine() sudah menolak body kosong.
   if (
     name === undefined &&
     description === undefined &&
@@ -569,9 +500,6 @@ export async function updateProductService(
     );
   }
 
-  // Pre-check kategori — HANYA untuk set kategori ke UUID baru.
-  // Memberi feedback cepat untuk kasus umum; race tetap di-handle
-  // lewat P2003 di catch (tidak ada state invalid yang lolos).
   if (typeof category_id === "string") {
     const exists = await prisma.category.findUnique({
       where: { id: category_id },
@@ -580,97 +508,105 @@ export async function updateProductService(
     if (!exists) throw ProductErrors.categoryNotFound();
   }
 
-  // Partial update: hanya field yang dikirim. updatedBy selalu dari session.
-  const data: Prisma.ProductUncheckedUpdateInput = { updatedBy: adminId };
-  if (name !== undefined) data.name = name;
-  if (description !== undefined) data.description = description || null; // "" -> null
-  if (category_id !== undefined) data.categoryId = category_id;
+  // BARU: BR-PM-06 — slug hanya di-regenerate jika produk belum pernah publish (publishedAt === null)
+  let shouldRegenerateSlug = false; // BARU
+  if (name !== undefined) {
+    // BARU
+    const currentMeta = await prisma.product.findFirst({
+      // BARU
+      where: { id, deletedAt: null }, // BARU
+      select: { publishedAt: true }, // BARU
+    }); // BARU
+    if (!currentMeta) throw ProductErrors.productNotFound(); // BARU
+    shouldRegenerateSlug = currentMeta.publishedAt === null; // BARU
+  } // BARU
 
-  // where dasar: extended where { id, deletedAt: null } → soft-delete-safe (BR-05).
-  const where: Prisma.ProductWhereUniqueInput = { id, deletedAt: null };
+  const baseSlug =
+    shouldRegenerateSlug && name !== undefined
+      ? slugifyProductName(name)
+      : null; // BARU
+  const MAX_SLUG_ATTEMPTS = baseSlug ? 5 : 1; // BARU
 
-  // ── Race guard: clear kategori (null) TIDAK boleh pada produk ACTIVE
-  //    (BR-07, BR-24).
-  //
-  // Sebelumnya: findFirst cek status lalu update — ada window di mana
-  // publish concurrent bisa mengubah status jadi ACTIVE di antara
-  // findFirst dan update, membuat produk ACTIVE tanpa kategori.
-  //
-  // Fix: dorong syarat `status != ACTIVE` ke WHERE update → ATOMIK.
-  // Kalau tidak match, Prisma lempar P2025; disambiguate di catch.
-  if (category_id === null) {
-    where.status = { not: "ACTIVE" };
-  }
+  for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt++) {
+    // BARU
+    const data: Prisma.ProductUncheckedUpdateInput = { updatedBy: adminId };
+    if (name !== undefined) data.name = name;
+    if (baseSlug !== null) {
+      // BARU
+      data.slug = attempt === 0 ? baseSlug : appendSlugSuffix(baseSlug); // BARU
+    } // BARU
+    if (description !== undefined) data.description = description || null;
+    if (category_id !== undefined) data.categoryId = category_id;
 
-  try {
-    // Satu query atomik. deletedAt: null + (kondisional) status != ACTIVE
-    // diterapkan bersamaan dengan UPDATE — tidak ada celah race.
-    const row = await prisma.product.update({
-      where,
-      data,
-      select: {
-        id: true,
-        name: true,
-        description: true,
-        categoryId: true,
-        status: true,
-        updatedBy: true,
-        updatedAt: true,
-      },
-    });
-    return toUpdateProductResponse(row);
-  } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-
-    // P2025 = record to update not found. Bisa karena:
-    //   1. id tidak ada
-    //   2. deletedAt != null (soft-deleted)
-    //   3. status === ACTIVE (hanya saat kita menambah filter status)
-    if (code === "P2025") {
-      if (category_id === null) {
-        // Disambiguate: butuh bedakan "produk tidak ada" vs "produk ACTIVE".
-        const existing = await prisma.product.findFirst({
-          where: { id, deletedAt: null },
-          select: { status: true },
-        });
-        if (!existing) throw ProductErrors.productNotFound();
-        // Baris ada & tidak soft-deleted → satu-satunya alasan P2025
-        // adalah filter `status != ACTIVE` → produk ACTIVE saat update.
-        throw ProductErrors.categoryRequired();
-      }
-      // Tanpa filter status, P2025 = id tidak ada / soft-deleted.
-      throw ProductErrors.productNotFound();
+    const where: Prisma.ProductWhereUniqueInput = { id, deletedAt: null };
+    if (category_id === null) {
+      where.status = { not: "ACTIVE" };
     }
 
-    // P2003 = foreign key violated. Kalau baru set category_id ke UUID,
-    // kemungkinan besar kategori sudah dihapus setelah pre-check (race).
-    // Re-check untuk konfirmasi — jangan andalkan format meta Prisma
-    // (bisa berubah antar versi).
-    if (code === "P2003" && typeof category_id === "string") {
-      const stillExists = await prisma.category.findUnique({
-        where: { id: category_id },
-        select: { id: true },
+    try {
+      const row = await prisma.product.update({
+        where,
+        data,
+        select: {
+          id: true,
+          name: true,
+          slug: true, // BARU
+          description: true,
+          categoryId: true,
+          status: true,
+          updatedBy: true,
+          updatedAt: true,
+        },
       });
-      if (!stillExists) throw ProductErrors.categoryNotFound();
-    }
+      return toUpdateProductResponse(row);
+    } catch (err) {
+      if (
+        baseSlug !== null &&
+        isSlugUniqueViolation(err) &&
+        attempt < MAX_SLUG_ATTEMPTS - 1
+      ) {
+        // BARU
+        continue; // BARU
+      } // BARU
 
-    throw err;
-  }
+      const code = (err as { code?: string } | null)?.code;
+
+      if (code === "P2025") {
+        if (category_id === null) {
+          const existing = await prisma.product.findFirst({
+            where: { id, deletedAt: null },
+            select: { status: true },
+          });
+          if (!existing) throw ProductErrors.productNotFound();
+          throw ProductErrors.categoryRequired();
+        }
+        throw ProductErrors.productNotFound();
+      }
+
+      if (code === "P2003" && typeof category_id === "string") {
+        const stillExists = await prisma.category.findUnique({
+          where: { id: category_id },
+          select: { id: true },
+        });
+        if (!stillExists) throw ProductErrors.categoryNotFound();
+      }
+
+      throw err;
+    }
+  } // BARU
+
+  throw new AppError(
+    // BARU
+    "Failed to generate unique product slug; please retry",
+    500,
+    "INTERNAL_ERROR",
+  );
 }
 
 export async function softDeleteProductService(
   id: string,
   adminId: string,
 ): Promise<void> {
-  // ── Single atomic statement. Catatan tipe casting:
-  //    - `id` / `updated_by`: kolom TEXT di Postgres (Prisma String).
-  //    - `status`: enum "ProductStatus", butuh cast eksplisit saat
-  //      membandingkan dengan string literal.
-  //    - `NOW()`: clock Postgres, konsisten dengan @default(now()).
-  //    - `updated_at`: TIDAK di-trigger otomatis oleh @updatedAt
-  //      decorator saat raw SQL, jadi diset manual di sini.
-  //    - Tagged template (`prisma.$executeRaw` + backtick) otomatis
-  //      parameterizes semua interpolasi → tidak ada celah SQL injection.
   const affected = await prisma.$executeRaw`
     UPDATE "Product"
     SET
@@ -686,10 +622,6 @@ export async function softDeleteProductService(
       AND "deleted_at" IS NULL
   `;
 
-  // affected = 0 → tidak ada baris yang match. Dua kemungkinan,
-  // sengaja digabung menjadi 404 yang sama (anti-enumeration):
-  //   1. id tidak ada sama sekali
-  //   2. id ada tapi sudah soft-deleted (double-delete)
   if (affected === 0) throw ProductErrors.productNotFound();
 }
 
@@ -697,11 +629,9 @@ export async function publishProductService(
   id: string,
   adminId: string,
 ): Promise<PublishProductResponse> {
-  // ── 1. Read snapshot (advisory) ──────────────────────────────
   const snapshot = await readPublishSnapshot(id);
   if (!snapshot) throw ProductErrors.productNotFound();
 
-  // Keputusan #1: publish HANYA dari DRAFT. INACTIVE → /republish.
   if (snapshot.status !== "DRAFT") {
     throw ProductErrors.invalidStatusTransition(snapshot.status, "ACTIVE");
   }
@@ -711,16 +641,13 @@ export async function publishProductService(
     throw ProductErrors.publishValidationFailed(initialFailures);
   }
 
-  // ── 2. Transisi atomik — SEMUA syarat BR-07 di WHERE ────────
-  //    `updated_at` diset manual karena `@updatedAt` Prisma
-  //    decorator tidak trigger di raw SQL (itu fitur PrismaClient,
-  //    bukan trigger Postgres).
   const affected = await prisma.$executeRaw`
     UPDATE "Product"
     SET
-      "status"     = 'ACTIVE'::"ProductStatus",
-      "updated_at" = NOW(),
-      "updated_by" = ${adminId}
+      "status"       = 'ACTIVE'::"ProductStatus",
+      "published_at" = COALESCE("published_at", NOW()), -- BARU
+      "updated_at"   = NOW(),
+      "updated_by"   = ${adminId}
     WHERE "id" = ${id}
       AND "status" = 'DRAFT'::"ProductStatus"
       AND "deleted_at" IS NULL
@@ -743,9 +670,6 @@ export async function publishProductService(
       )
   `;
 
-  // ── 3. Disambiguasi — state berubah antara read & update ────
-  //    Re-read dan re-validate: user melihat error yang
-  //    mencerminkan state SEKARANG, bukan snapshot basi.
   if (affected === 0) {
     const current = await readPublishSnapshot(id);
     if (!current) throw ProductErrors.productNotFound();
@@ -756,10 +680,6 @@ export async function publishProductService(
     if (currentFailures.length > 0) {
       throw ProductErrors.publishValidationFailed(currentFailures);
     }
-    // Fallback defensif — TIDAK reachable secara logika. Artinya
-    // race DRAFT→X→DRAFT yang sangat sempit atau bug di WHERE.
-    // Lebih baik fail eksplisit daripada silently return sukses
-    // palsu. Client boleh retry.
     throw new AppError(
       "Publish race detected; please retry",
       500,
@@ -774,19 +694,15 @@ export async function republishProductService(
   id: string,
   adminId: string,
 ): Promise<RepublishProductResponse> {
-  // Read + validasi BR-07 + status guard "harus INACTIVE".
   await assertPublishableAndGetSnapshot(id, "INACTIVE");
 
-  // Transisi atomik — IDENTIK dengan publish kecuali literal
-  // 'INACTIVE' di WHERE status. Literal (bukan parameter)
-  // supaya SQL-nya compile-time constant, gampang di-grep, dan
-  // unit test bisa assert exact string.
   const affected = await prisma.$executeRaw`
     UPDATE "Product"
     SET
-      "status"     = 'ACTIVE'::"ProductStatus",
-      "updated_at" = NOW(),
-      "updated_by" = ${adminId}
+      "status"       = 'ACTIVE'::"ProductStatus",
+      "published_at" = COALESCE("published_at", NOW()), -- BARU
+      "updated_at"   = NOW(),
+      "updated_by"   = ${adminId}
     WHERE "id" = ${id}
       AND "status" = 'INACTIVE'::"ProductStatus"
       AND "deleted_at" IS NULL
@@ -820,28 +736,11 @@ export async function unpublishProductService(
   id: string,
   adminId: string,
 ): Promise<UnpublishProductResponse> {
-  // ── Transisi atomik ──────────────────────────────────────────
-  // WHERE `status: "ACTIVE"` menjamin:
-  //  - Tidak overwrite status yang sudah berubah (unpublish
-  //    concurrent / publish concurrent).
-  // WHERE `deletedAt: null` menjamin:
-  //  - Tidak menyentuh produk yang baru saja di-soft-delete
-  //    (BR-05 race-safe).
-  // `updatedBy` di-set agar audit trail mencerminkan actor terakhir.
   const result = await prisma.product.updateMany({
     where: { id, status: "ACTIVE", deletedAt: null },
     data: { status: "INACTIVE", updatedBy: adminId },
   });
 
-  // ── count=0 → disambiguasi ───────────────────────────────────
-  // Tiga kemungkinan:
-  //  1. Produk tidak ada (id tidak match).
-  //  2. Produk soft-deleted (deletedAt != null).
-  //  3. Status bukan ACTIVE (DRAFT / INACTIVE / berubah concurrent).
-  //
-  // Re-read untuk membedakan not-found vs status-transition.
-  // Not-found & soft-deleted digabung → PRODUCT_NOT_FOUND (anti-
-  // enumeration).
   if (result.count === 0) {
     const current = await prisma.product.findFirst({
       where: { id, deletedAt: null },
@@ -859,12 +758,6 @@ export async function createVariantService(
   input: CreateVariantBodyInput,
   adminId: string,
 ): Promise<CreateVariantResponse> {
-  // ── 1. Business rules (fast fail, tanpa sentuh DB) ──────────────
-  //
-  // Sengaja di sini (bukan Zod) supaya error code spesifik per PRD:
-  // ATTRIBUTE_REQUIRED / INVALID_PRICE / INVALID_STOCK — bukan
-  // VALIDATION_ERROR generik.
-
   if (input.size === null && input.color === null) {
     throw ProductErrors.attributeRequired();
   }
@@ -877,17 +770,8 @@ export async function createVariantService(
     throw ProductErrors.invalidStock(input.stock);
   }
 
-  // ── 2. Transaction: lock product + insert ──────────────────────
   try {
     const row = await prisma.$transaction(async (tx) => {
-      // Lock product row (FOR UPDATE) — block concurrent soft-delete
-      // sampai transaksi ini commit. Filter `deleted_at IS NULL`:
-      //  - Product tidak ada  → 0 rows
-      //  - Product soft-deleted → 0 rows (tidak lock, tidak insert)
-      //  - Product valid → 1 row, row-locked
-      //
-      // Parameterization: `productId` di-parameterize Prisma (tagged
-      // template) — bukan interpolasi string, tidak ada SQL injection.
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "Product"
         WHERE id = ${productId} AND deleted_at IS NULL
@@ -919,9 +803,6 @@ export async function createVariantService(
 
     return toCreateVariantResponse(row);
   } catch (err) {
-    // P2002 = unique violation. Bisa dari:
-    //  - `ProductVariant_sku_key` → SKU_DUPLICATE
-    //  - `ProductVariant_product_size_color_active_key` → VARIANT_DUPLICATE
     if (isPrismaUniqueViolation(err)) {
       throw await mapVariantUniqueViolation(err, input);
     }
@@ -933,17 +814,6 @@ export async function listVariantService(
   productId: string,
   query: ListVariantsQuery,
 ): Promise<ListVariantsResponse> {
-  // ── Susun filter variants ────────────────────────────────────
-  // Prisma otomatis menambahkan FK filter (`productId = ...`) saat
-  // nested select pada relasi — jadi kita hanya menambahkan filter
-  // turunan (deletedAt, stock).
-  //
-  // Filter composition:
-  //  - default            → { deletedAt: null }
-  //  - include_deleted    → {} (semua varian)
-  //  - low_stock          → { stock: { lt: THRESHOLD } }
-  //  - kombinasi keduanya → { stock: { lt: THRESHOLD } }
-  //    (deletedAt tidak difilter → termasuk yang soft-deleted)
   const variantWhere: Prisma.ProductVariantWhereInput = {};
 
   if (!query.include_deleted) {
@@ -954,60 +824,30 @@ export async function listVariantService(
     variantWhere.stock = { lt: LOW_STOCK_THRESHOLD };
   }
 
-  // ── Single nested query ──────────────────────────────────────
-  // `findFirst` (bukan `findUnique`) karena butuh filter
-  // `deletedAt: null` — bukan unique constraint, jadi Prisma
-  // `findUnique` extended where tidak portable di semua versi.
-  //
-  // Kalau product tidak ada / soft-deleted → parent query return
-  // null → 404. Kalau ada tapi varian kosong → return
-  // `{ variants: [] }` → 200 dengan `items: []`.
   const product = await prisma.product.findFirst({
     where: {
       id: productId,
-      // BR-05: soft-deleted product diperlakukan seolah tidak ada
-      // (404), konsisten dengan endpoint detail.
       deletedAt: null,
     },
     select: {
       variants: {
         where: variantWhere,
-        // Order deterministik:
-        //  - `createdAt: asc` → varian terlama tampil dulu
-        //    (konsisten dengan nested variants di endpoint detail).
-        //  - `id: asc` sebagai TIEBREAKER — dua varian bisa punya
-        //    `createdAt` identik (bulk insert dalam satu transaksi),
-        //    dan Postgres tidak menjamin urutan stabil tanpa
-        //    tiebreaker. `id` UUID adalah PK unique → urutan
-        //    konsisten antar request.
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        // Select hanya field yang dibutuhkan DTO + mapper. Field
-        // sensitif internal (createdBy, updatedBy) sengaja tidak
-        // di-select → tidak bisa bocor ke response.
         select: {
           id: true,
           sku: true,
           size: true,
           color: true,
-          price: true, // Prisma Decimal — dikonversi di mapper
+          price: true,
           stock: true,
-          deletedAt: true, // dibutuhkan mapper untuk `deleted_at`
+          deletedAt: true,
         },
       },
     },
   });
 
-  // Product tidak ada atau soft-deleted → 404. Keduanya digabung
-  // (anti-enumeration) — tidak bisa dibedakan dari luar.
   if (!product) throw ProductErrors.productNotFound();
 
-  // ── Map ke DTO ────────────────────────────────────────────────
-  // Reuse `toVariantDetail` dari DTO detail produk — shape item
-  // identik (PRD FR-PM-03 & FR-PM-12). Satu mapper, satu tempat
-  // konversi Decimal → number & Date → ISO.
-  //
-  // `product.variants` dijamin array (bisa kosong), bukan undefined
-  // — Prisma mengembalikan `[]` untuk relasi list tanpa rows.
   const items: VariantListItem[] = product.variants.map(toVariantDetail);
 
   return { items };
@@ -1021,9 +861,6 @@ export async function updateVariantService(
 ): Promise<UpdateVariantResponse> {
   try {
     const row = await prisma.$transaction(async (tx) => {
-      // ── 1. Lock product (parent) ────────────────────────────
-      // Product soft-deleted concurrent → block. Kalau produk
-      // hilang / soft-deleted sebelum lock → 0 rows → 404.
       const products = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "Product"
         WHERE id = ${productId} AND deleted_at IS NULL
@@ -1031,18 +868,13 @@ export async function updateVariantService(
       `;
       if (products.length === 0) throw ProductErrors.productNotFound();
 
-      // ── 2. Lock & fetch variant (child) ─────────────────────
-      // IDOR guard: `product_id = productId` → variant milik
-      // product lain tidak ter-select.
-      // Soft-delete-safe: `deleted_at IS NULL` → variant yang baru
-      // di-soft-delete tidak ter-select.
       const variants = await tx.$queryRaw<
         Array<{
           id: string;
           sku: string;
           size: string | null;
           color: string | null;
-          price: unknown; // Prisma Decimal | string — konversi via Number()
+          price: unknown;
           stock: number;
         }>
       >`
@@ -1057,10 +889,6 @@ export async function updateVariantService(
 
       const current = variants[0];
 
-      // ── 3. Merge validation (BR-11, BR-15, BR-21) ───────────
-      // Field yang tidak dikirim (undefined) memakai existing.
-      // Field yang dikirim null (explicit clear) tetap null.
-      // Field yang dikirim string memakai string.
       const mergedSize = input.size !== undefined ? input.size : current.size;
       const mergedColor =
         input.color !== undefined ? input.color : current.color;
@@ -1076,10 +904,6 @@ export async function updateVariantService(
         input.stock !== undefined ? input.stock : current.stock;
       if (mergedStock < 0) throw ProductErrors.invalidStock(mergedStock);
 
-      // ── 4. Build data (whitelist eksplisit) ─────────────────
-      // Defense-in-depth setelah Zod `.strict()`: hanya field
-      // yang diizinkan yang masuk ke `data`, meski (secara bug)
-      // ada field lain di `input`.
       const data: Prisma.ProductVariantUncheckedUpdateInput = {
         updatedBy: adminId,
       };
@@ -1089,8 +913,6 @@ export async function updateVariantService(
       if (input.price !== undefined) data.price = input.price;
       if (input.stock !== undefined) data.stock = input.stock;
 
-      // ── 5. UPDATE (WHERE id saja — product & deleted_at sudah
-      //    dijaga oleh FOR UPDATE sebelumnya) ────────────────
       return tx.productVariant.update({
         where: { id: variantId },
         data,
@@ -1108,9 +930,6 @@ export async function updateVariantService(
     return toCreateVariantResponse(row);
   } catch (err) {
     if (isPrismaUniqueViolation(err)) {
-      // Pass `variantId` sebagai excludeId — mencegah false
-      // SKU_DUPLICATE saat input.sku = current sku (fallback
-      // findUnique akan menemukan row kita sendiri → di-skip).
       throw await mapVariantUniqueViolation(
         err,
         {
@@ -1131,11 +950,6 @@ export async function softDeleteVariantService(
   adminId: string,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    // ── 1. Lock product (parent) ─────────────────────────────
-    // `status` di-select karena dibutuhkan untuk BR-27 (branch
-    // ACTIVE vs lainnya). Lock mencegah product soft-deleted
-    // concurrent & serialize concurrent delete varian lain dari
-    // produk yang sama.
     const products = await tx.$queryRaw<Array<{ id: string; status: string }>>`
       SELECT id, status FROM "Product"
       WHERE id = ${productId} AND deleted_at IS NULL
@@ -1144,11 +958,6 @@ export async function softDeleteVariantService(
     if (products.length === 0) throw ProductErrors.productNotFound();
     const productStatus = products[0].status;
 
-    // ── 2. Lock variant (child) ──────────────────────────────
-    // IDOR: `product_id = productId` — variant milik produk lain
-    // tidak ter-select.
-    // Race guard: `deleted_at IS NULL` — double-delete concurrent
-    // → yang kalah tidak match → 404.
     const variants = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "ProductVariant"
       WHERE id = ${variantId}
@@ -1158,28 +967,15 @@ export async function softDeleteVariantService(
     `;
     if (variants.length === 0) throw ProductErrors.variantNotFound();
 
-    // ── 3. Soft delete variant (BR-14) ───────────────────────
-    // `@updatedAt` di schema Prisma otomatis meng-update
-    // `updatedAt` — tidak perlu set manual.
     await tx.productVariant.update({
       where: { id: variantId },
       data: { deletedAt: new Date(), updatedBy: adminId },
     });
 
-    // ── 4. Count remaining active variants ───────────────────
-    // `deletedAt: null` otomatis exclude variant yang baru
-    // di-soft-delete di langkah 3.
     const remaining = await tx.productVariant.count({
       where: { productId, deletedAt: null },
     });
 
-    // ── 5. BR-27: varian terakhir di-soft-delete + produk ACTIVE
-    //    → INACTIVE. Status lain (DRAFT, INACTIVE) dibiarkan.
-    //
-    // Cek `productStatus === "ACTIVE"` (dari SELECT FOR UPDATE
-    // di langkah 1) — bukan re-query, karena lock product sudah
-    // dipegang dari awal transaksi, status tidak bisa berubah
-    // sampai transaksi commit.
     if (remaining === 0 && productStatus === "ACTIVE") {
       await tx.product.update({
         where: { id: productId },
@@ -1195,15 +991,8 @@ export async function updateStockService(
   stock: number,
   adminId: string,
 ): Promise<UpdateStockResponse> {
-  // ── 1. Business rule (BR-21) ────────────────────────────────
-  // Zod sudah pastikan `stock` integer & finite. Di sini kita
-  // validasi `stock >= 0` → code spesifik INVALID_STOCK (bukan
-  // VALIDATION_ERROR generik dari Zod).
   if (stock < 0) throw ProductErrors.invalidStock(stock);
 
-  // ── 2. Atomic UPDATE dengan semua guard di WHERE ────────────
-  // Semua kondisi dievaluasi Postgres dalam 1 statement dengan
-  // row lock yang tepat. Tidak ada window check-then-act.
   const affected = await prisma.$executeRaw`
     UPDATE "ProductVariant"
     SET
@@ -1220,19 +1009,6 @@ export async function updateStockService(
       )
   `;
 
-  // ── 3. Disambiguasi 404 ─────────────────────────────────────
-  // affected=0 menggabungkan 4 kondisi:
-  //   a. Variant tidak ada (id tidak match)
-  //   b. Variant soft-deleted (deleted_at != null)
-  //   c. Variant milik product lain (product_id mismatch — IDOR)
-  //   d. Product soft-deleted / tidak ada
-  //
-  // Disambiguasi:
-  //   - Product ada & aktif? → a/b/c → VARIANT_NOT_FOUND
-  //   - Product tidak ada / soft-deleted → PRODUCT_NOT_FOUND
-  //
-  // Kedua 404 tidak membedakan "tidak ada" vs "sudah dihapus" —
-  // anti-enumeration. Konsisten dengan endpoint lain.
   if (affected === 0) {
     const product = await prisma.product.findFirst({
       where: { id: productId, deletedAt: null },
@@ -1242,21 +1018,10 @@ export async function updateStockService(
     throw ProductErrors.variantNotFound();
   }
 
-  // ── 4. Return dari input (bukan re-fetch) ───────────────────
-  // `$executeRaw` mengembalikan affected count, bukan row. Kita
-  // tahu persis nilai yang baru di-set (`stock`) — konstruksi
-  // response langsung dari input.
-  //
-  // Minor staleness risk: concurrent update stock setelah kita
-  // (sebelum response sampai client) — state akhir adalah yang
-  // terakhir commit (Last Write Wins). Client yang butuh current
-  // state bisa GET /variants.
   return toUpdateStockResponse(variantId, stock);
 }
 
 export async function listLowStockVariantsService(): Promise<LowStockListResponse> {
-  // Single query dengan relasi product — no N+1.
-  // Filter `stock < threshold` didorong ke DB (pakai index `stock`).
   const rows = await prisma.productVariant.findMany({
     where: {
       stock: { lt: LOW_STOCK_THRESHOLD },
@@ -1269,10 +1034,8 @@ export async function listLowStockVariantsService(): Promise<LowStockListRespons
       size: true,
       color: true,
       stock: true,
-      // Nested select — field product minimal yang dibutuhkan DTO.
       product: { select: { id: true, name: true } },
     },
-    // Order deterministik: paling kritis dulu, tiebreaker id.
     orderBy: [{ stock: "asc" }, { id: "asc" }],
   });
 
@@ -1283,41 +1046,25 @@ export async function uploadImageService(
   productId: string,
   file: { buffer: Buffer; mimetype: string; size: number },
   adminId: string,
+  options?: { color?: string | null }, // BARU
 ): Promise<UploadImageResponse> {
-  // ── 0. Defense-in-depth: file kosong ────────────────────────────
-  // Multer memoryStorage tidak reject file 0-byte (hanya > limit).
-  // Cloudinary upload file kosong akan gagal dengan error yang
-  // membingungkan — fail-fast lebih jelas.
   if (file.size === 0) {
     throw new AppError("File is empty", 400, "VALIDATION_ERROR");
   }
 
-  // ── 1. Pre-check product (fast-fail sebelum upload Cloudinary) ──
-  // Menghemat Cloudinary quota untuk request ke product yang tidak
-  // ada. Bukan pengganti lock di fase insert (lihat fase 3).
+  const normalizedColor = normalizeImageColor(options?.color); // BARU
+
   const product = await prisma.product.findFirst({
     where: { id: productId, deletedAt: null },
     select: { id: true },
   });
   if (!product) throw ProductErrors.productNotFound();
 
-  // ── 2. Upload Cloudinary (di luar transaction) ─────────────────
-  // Folder per produk: `products/{productId}`. productId UUID →
-  // tidak ada path traversal. Folder root (`bloods` atau
-  // CLOUDINARY_FOLDER) di-set oleh CloudinaryStorageProvider /
-  // default SDK config.
   const folder = `products/${productId}`;
   const upload = await uploadBufferToCloudinary(file.buffer, folder);
 
-  // ── 3. Insert DB (transaction + lock product) ──────────────────
   try {
     const row = await prisma.$transaction(async (tx) => {
-      // Re-check product dengan lock. Menggabungkan:
-      //  - Not-found / soft-deleted → 404 (race-safe terhadap
-      //    soft-delete concurrent setelah fase 1).
-      //  - Lock di-hold sampai commit → serialize concurrent
-      //    upload + set primary + delete image (future) yang
-      //    memakai urutan lock sama.
       const lock = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "Product"
         WHERE id = ${productId} AND deleted_at IS NULL
@@ -1325,20 +1072,15 @@ export async function uploadImageService(
       `;
       if (lock.length === 0) throw ProductErrors.productNotFound();
 
-      // Cek primary existing — di dalam lock, atomic terhadap
-      // concurrent upload. Kalau lock benar, tidak ada P2002 di
-      // bawah. Partial unique index tetap jaga sebagai backup.
       const existingPrimary = await tx.productImage.findFirst({
         where: { productId, isPrimary: true },
         select: { id: true },
       });
 
-      // Insert dengan is_primary = !hasPrimary. `sortOrder: 0` —
-      // MVP tidak punya reorder (PRD Out of Scope #16). Kalau
-      // nanti reorder diimplement, ubah ke `max(sortOrder)+1`.
       return tx.productImage.create({
         data: {
           productId,
+          color: normalizedColor, // BARU
           url: upload.url,
           fileKey: upload.publicId,
           isPrimary: existingPrimary === null,
@@ -1347,6 +1089,7 @@ export async function uploadImageService(
         },
         select: {
           id: true,
+          color: true, // BARU
           url: true,
           isPrimary: true,
           sortOrder: true,
@@ -1356,10 +1099,6 @@ export async function uploadImageService(
 
     return toImageDetail(row);
   } catch (err) {
-    // ── 4. Compensating delete — Cloudinary sukses tapi DB gagal ──
-    // Best-effort: kalau cleanup gagal, log warning — JANGAN
-    // menutupi error asli. Orphan file (kalau ada) jadi tanggung
-    // jawab cleanup job future, bukan blocker.
     try {
       await deleteFromCloudinary(upload.publicId);
     } catch (cleanupErr) {
@@ -1372,15 +1111,16 @@ export async function uploadImageService(
   }
 }
 
-export async function setPrimaryImageService(
+// BARU: Assign / ubah / lepas label warna gambar (BR-PM-17)
+export async function updateImageColorService(
   productId: string,
   imageId: string,
-): Promise<SetPrimaryImageResponse> {
+  color: string | null,
+): Promise<UpdateImageColorResponse> {
+  const normalizedColor = normalizeImageColor(color);
+
   return prisma.$transaction(async (tx) => {
-    // ── 1. Lock product ──────────────────────────────────────────
-    // `deleted_at IS NULL` di WHERE → produk soft-deleted dianggap
-    // tidak ada. Lock serialize concurrent writer (set-primary,
-    // upload, delete-image) pada produk yang sama.
+    // 1. Lock product untuk serialisasi dengan soft-delete / delete-image
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "Product"
       WHERE id = ${productId} AND deleted_at IS NULL
@@ -1388,23 +1128,48 @@ export async function setPrimaryImageService(
     `;
     if (locked.length === 0) throw ProductErrors.productNotFound();
 
-    // ── 2. Verify target exists & belongs to product (IDOR guard) ─
-    // `findFirst` (bukan `findUnique`) karena butuh filter
-    // `productId` — image milik produk lain tidak boleh lolos.
-    // `deletedAt: null` (future-proof): kalau someday image
-    // support soft-delete, filter ini otomatis aktif.
+    // 2. IDOR guard: pastikan image milik productId terkait (BR-PM-08)
     const target = await tx.productImage.findFirst({
       where: { id: imageId, productId },
       select: { id: true },
     });
     if (!target) throw ProductErrors.imageNotFound();
 
-    // ── 3. Unset primaries OTHER than target ─────────────────────
-    // Dijalankan SEBELUM set target → menghindari partial unique
-    // index violation `(product_id) WHERE is_primary = true`.
-    // `id: { not: imageId }` → target bukan disentuh (state-nya
-    // dipertahankan; kalau sudah true, tetap true; kalau false,
-    // akan di-set di step 4).
+    // 3. Update label warna
+    const updated = await tx.productImage.update({
+      where: { id: imageId },
+      data: { color: normalizedColor },
+      select: {
+        id: true,
+        color: true,
+        url: true,
+        isPrimary: true,
+        sortOrder: true,
+      },
+    });
+
+    return toImageDetail(updated);
+  });
+}
+
+export async function setPrimaryImageService(
+  productId: string,
+  imageId: string,
+): Promise<SetPrimaryImageResponse> {
+  return prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Product"
+      WHERE id = ${productId} AND deleted_at IS NULL
+      FOR UPDATE
+    `;
+    if (locked.length === 0) throw ProductErrors.productNotFound();
+
+    const target = await tx.productImage.findFirst({
+      where: { id: imageId, productId },
+      select: { id: true },
+    });
+    if (!target) throw ProductErrors.imageNotFound();
+
     await tx.productImage.updateMany({
       where: {
         productId,
@@ -1414,21 +1179,11 @@ export async function setPrimaryImageService(
       data: { isPrimary: false },
     });
 
-    // ── 4. Set target as primary ─────────────────────────────────
-    // Idempotent: kalau target sudah primary, update ini no-op
-    // (tetap `is_primary: true`). `update` (single row by PK)
-    // lebih jelas intent-nya dari `updateMany` untuk 1 target.
-    // `productId` tetap di-include sebagai defense-in-depth
-    // (kalau step 2 lolos, pasti match; tetap aman kalau ada
-    // logika aneh di masa depan).
     await tx.productImage.update({
       where: { id: imageId, productId },
       data: { isPrimary: true },
     });
 
-    // ── 5. Return minimal (kontrak PRD) ──────────────────────────
-    // Tidak re-fetch DB — kita tahu persis state akhir: target
-    // primary, yang lain non-primary.
     return { id: imageId, is_primary: true };
   });
 }
@@ -1438,13 +1193,7 @@ export async function deleteImageService(
   imageId: string,
   adminId: string,
 ): Promise<void> {
-  // ── Transaksi: semua DB write + BR-20 logic di bawah lock product ─
   const deleted = await prisma.$transaction(async (tx) => {
-    // ── 1. Lock product ──────────────────────────────────────────
-    // `deleted_at IS NULL` → produk soft-deleted = tidak ada.
-    // `status` di-select karena dibutuhkan BR-20 (branch ACTIVE).
-    // Lock serialize terhadap concurrent writer (delete/set-primary/
-    // upload/soft-delete) pada produk yang sama.
     const products = await tx.$queryRaw<Array<{ id: string; status: string }>>`
       SELECT id, status FROM "Product"
       WHERE id = ${productId} AND deleted_at IS NULL
@@ -1453,13 +1202,6 @@ export async function deleteImageService(
     if (products.length === 0) throw ProductErrors.productNotFound();
     const productStatus = products[0].status;
 
-    // ── 2. Lock & fetch image (IDOR guard) ───────────────────────
-    // `product_id = productId` → image milik produk lain tidak
-    // ter-select (404, anti-enumeration).
-    // `is_primary` + `file_key` di-select karena dibutuhkan:
-    //  - `is_primary` → branch BR-20 auto-pick
-    //  - `file_key` → Cloudinary publicId untuk deleteFromCloudinary
-    //    SETELAH commit (bukan di dalam transaksi).
     const images = await tx.$queryRaw<
       Array<{ id: string; is_primary: boolean; file_key: string }>
     >`
@@ -1471,26 +1213,8 @@ export async function deleteImageService(
     if (images.length === 0) throw ProductErrors.imageNotFound();
     const image = images[0];
 
-    // ── 3. Hard DELETE (DD-PM-12) ───────────────────────────────
-    // `delete` by PK (unique), di bawah lock image — atomic
-    // terhadap concurrent delete-image-sama. Yang kalah sudah
-    // dapat 404 di step 2 (row tidak ada setelah lock release).
     await tx.productImage.delete({ where: { id: imageId } });
 
-    // ── 4. BR-20: auto-pick new primary ─────────────────────────
-    // Kalau yang dihapus adalah primary, pilih image lain.
-    // Urutan WAJIB: delete dulu (step 3) → set primary baru →
-    // menghindari partial unique index violation
-    // `(product_id) WHERE is_primary = true`. Kalau set-dulu,
-    // constraint Postgres cek per-row saat UPDATE → reject
-    // karena primary lama (target) masih ada.
-    //
-    // Order candidate: `sortOrder ASC, id ASC` — deterministik
-    // antar request. MVP: sortOrder selalu 0, tiebreaker id ASC
-    // yang menjamin stabil.
-    //
-    // Kalau tidak ada image tersisa, skip — BR-20 (auto-INACTIVE)
-    // akan ditangani di step 5.
     if (image.is_primary) {
       const newPrimary = await tx.productImage.findFirst({
         where: { productId },
@@ -1505,14 +1229,6 @@ export async function deleteImageService(
       }
     }
 
-    // ── 5. BR-20: auto-INACTIVE kalau gambar terakhir ───────────
-    // `count` meng-exclude baris yang sudah dihapus di step 3
-    // (dalam transaction yang sama, state terlihat konsisten).
-    // Cek status === "ACTIVE" — DRAFT/INACTIVE tidak berubah,
-    // konsisten dengan BR-27 (delete variant) & BR-20.
-    //
-    // `updatedBy = adminId` → BR-26 audit trail produk
-    // (siapa yang memicu auto-INACTIVE).
     const remaining = await tx.productImage.count({ where: { productId } });
     if (remaining === 0 && productStatus === "ACTIVE") {
       await tx.product.update({
@@ -1521,23 +1237,12 @@ export async function deleteImageService(
       });
     }
 
-    // Kembalikan publicId ke outer scope untuk Cloudinary delete
-    // setelah commit.
     return { publicId: image.file_key };
   });
 
-  // ── 6. Cloudinary delete (SETELAH commit, best-effort) ─────
-  // Kalau gagal: log warning, JANGAN rethrow. Alasan:
-  //  - DELETE di DB sudah sukses → state authoritative.
-  //  - Rethrow → client dapat 500 padahal delete sukses → retry
-  //    → 404 (confusing UX).
-  //  - Orphan file di Cloudinary tidak user-visible (tidak
-  //    direferensikan DB).
-  //  - Cleanup job future bisa scan orphan.
   try {
     await deleteFromCloudinary(deleted.publicId);
   } catch (cleanupErr) {
-    // eslint-disable-next-line no-console
     console.warn(
       "[deleteImageService] Cloudinary cleanup failed — orphan file may remain",
       { publicId: deleted.publicId, error: cleanupErr },

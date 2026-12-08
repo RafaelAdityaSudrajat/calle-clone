@@ -14,8 +14,6 @@ const PageShell = ({ children }: { children: ReactNode }) => (
   <main className="max-w-5xl p-6 mx-auto space-y-6">{children}</main>
 );
 
-
-
 const DetailSkeleton = () => (
   <div aria-busy="true" aria-label="Memuat produk" className="space-y-6">
     <Skeleton className="w-1/3 h-8" />
@@ -73,19 +71,34 @@ export const AdminProductDetailPage = () => {
   return (
     <PageShell>
       <nav aria-label="Breadcrumb">
-        <Link to="/admin/products" className="text-sm text-gray-500 hover:text-gray-900">
+        <Link
+          to="/admin/products"
+          className="text-sm text-gray-500 hover:text-gray-900"
+        >
           ← Daftar produk
         </Link>
       </nav>
 
       <header className="min-w-0">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold text-gray-900 truncate">{product.name}</h1>
+          <h1 className="text-2xl font-semibold text-gray-900 truncate">
+            {product.name}
+          </h1>
           <ProductStatusBadge status={product.status} />
         </div>
-        <p className="mt-1 text-sm text-gray-500">
-          Terakhir diperbarui {formatDate(product.updated_at)}
-        </p>
+        {/* BARU: Menampilkan slug & tanggal rilis perdana produk */}
+        <div className="flex flex-wrap items-center mt-1 text-sm text-gray-500 gap-x-4 gap-y-1">
+          <span>
+            Slug:{" "}
+            <code className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700">
+              {product.slug}
+            </code>
+          </span>
+          <span>Terakhir diperbarui {formatDate(product.updated_at)}</span>
+          {product.published_at && (
+            <span>Dirilis {formatDate(product.published_at)}</span>
+          )}
+        </div>
       </header>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -97,7 +110,7 @@ export const AdminProductDetailPage = () => {
 
           <VariantSection product={product} />
 
-         <ImageSection product={product} />
+          <ImageSection product={product} />
         </div>
 
         <aside className="space-y-6">

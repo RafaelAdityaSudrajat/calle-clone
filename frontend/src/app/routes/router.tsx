@@ -9,7 +9,6 @@ import Test from "@/pages/test/Test";
 import AccountPage from "@/pages/account/AccountPage";
 import DashboardHome from "@/pages/dashboard/pages/home-page/DashboardHome";
 import Checkout from "@/pages/checkout/Checkout";
-import ProductDetailPage from "@/pages/productDetail/ProductDetailPage";
 import { VerifyEmailPage } from "@/pages/verify-email";
 import AdminAddCategory from "@/pages/dashboard/add-category-page/AdminCategoriesPage";
 import { AdminProductsPage } from "@/pages/admin-products";
@@ -19,12 +18,20 @@ import { AdminLowStockPage } from "@/pages/admin-low-stock";
 import { ProtectedRoute } from "./protected-route";
 import { ResetPasswordPage } from "@/pages/reset-password";
 import { AccountSecurityPage } from "@/pages/account-security";
+import { CatalogPage } from "@/pages/catalog";
+import { ProductDetailPage } from "@/pages/product-detail";
+import { CartPage } from "@/pages/cart";
+import { CheckoutPage } from "@/pages/checkout";
+import { StorefrontLayout } from "@/widgets/storefront-navbar";
+import { OrderHistoryPage } from "@/pages/order-history";
+import { OrderDetailPage } from "@/pages/order-detail";
+
 
 export function AppRouter() {
   return (
     <Routes>
       <Route path="/" element={<Home />} />
-      <Route path="/account" element={<AccountPage />} />
+
       <Route
         element={
           <ProtectedRoute allowedRoles={["ADMIN"]} redirectTo="/account" />
@@ -46,12 +53,26 @@ export function AppRouter() {
         />
         <Route path="/account/security" element={<AccountSecurityPage />} />
       </Route>
+
+      <Route element={<StorefrontLayout />}>
+        <Route path="/account" element={<AccountPage />} />
+        <Route path="/products" element={<CatalogPage />} />
+        <Route path="/products/:slug" element={<ProductDetailPage />} />
+
+        <Route element={<ProtectedRoute redirectTo="/account" />}>
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/checkout" element={<CheckoutPage />} />
+          <Route path="/orders" element={<OrderHistoryPage />} />
+          <Route path="/orders/:orderId" element={<OrderDetailPage />} />
+        </Route>
+      </Route>
+
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/community" element={<Comunity />} />
       <Route path="/archives" element={<Archives />} />
       <Route path="/about" element={<About />} />
-      <Route path="/products" element={<Products />} />
-      <Route path="/products/:id" element={<ProductDetailPage />} />
+      <Route path="/products" element={<CatalogPage />} />
+      <Route path="/products/:slug" element={<ProductDetailPage />} />
       <Route path="/checkout" element={<Checkout />} />
       <Route path="/dashboard" element={<DashboardHome />} />
       {/* <Route path="/dashboard/product" element={<DashboardAddProduct />} /> */}

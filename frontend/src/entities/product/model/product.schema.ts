@@ -10,6 +10,7 @@ const categoryRefSchema = z.object({ id: z.uuid(), name: z.string() });
 export const productListItemSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  slug: z.string(), // BARU
   category: categoryRefSchema.nullable(),
   status: productStatusSchema,
   primary_image_url: z.string().nullable(),
@@ -49,6 +50,7 @@ export type Variant = z.infer<typeof variantSchema>;
 
 export const imageSchema = z.object({
   id: z.uuid(),
+  color: z.string().nullable(), // BARU
   url: z.string(),
   is_primary: z.boolean(),
   sort_order: z.number().int(),
@@ -59,9 +61,11 @@ export type ProductImage = z.infer<typeof imageSchema>;
 export const productDetailSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  slug: z.string(), // BARU
   description: z.string().nullable(),
   category: categoryRefSchema.nullable(),
   status: productStatusSchema,
+  published_at: isoDate.nullable(), // BARU
   variants: z.array(variantSchema),
   images: z.array(imageSchema),
   created_by: z.string(),
@@ -75,6 +79,7 @@ export type ProductDetail = z.infer<typeof productDetailSchema>;
 export const createProductResponseSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  slug: z.string(), // BARU
   description: z.string().nullable(),
   category_id: z.uuid().nullable(),
   status: productStatusSchema,
@@ -86,6 +91,7 @@ export type CreateProductResponse = z.infer<typeof createProductResponseSchema>;
 export const updateProductResponseSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  slug: z.string(), // BARU
   description: z.string().nullable(),
   category_id: z.uuid().nullable(),
   status: productStatusSchema,

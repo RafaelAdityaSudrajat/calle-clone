@@ -10,11 +10,13 @@ import {
   ImageParams,
   ListProductsQuery,
   ListVariantsQuery,
+  UpdateImageColorBodyInput, // BARU
   UpdateProductInput,
   UpdateProductParamsType,
   UpdateStockBodyInput,
   UpdateVariantBodyInput,
   UpdateVariantParams,
+  UploadImageBodyInput, // BARU
 } from "./product_v2.schema";
 import {
   createProductService,
@@ -30,6 +32,7 @@ import {
   softDeleteProductService,
   softDeleteVariantService,
   unpublishProductService,
+  updateImageColorService, // BARU
   updateProductService,
   updateStockService,
   updateVariantService,
@@ -319,6 +322,7 @@ export const uploadImageController = catchAsync(
   async (req: AuthRequest, res: Response, _next: NextFunction) => {
     const userId = req.auth?.userId;
     const { id } = req.params as unknown as GetProductParams;
+    const { color } = (req.body ?? {}) as UploadImageBodyInput; // BARU
 
     if (!userId) {
       throw new UnauthorizedError("Silakan login terlebih dahulu");
@@ -340,11 +344,33 @@ export const uploadImageController = catchAsync(
         size: req.file.size,
       },
       userId,
+      { color }, // BARU
     );
 
     res.status(201).json({
       success: true,
       message: "Image uploaded successfully",
+      data,
+    });
+  },
+);
+
+// BARU: Assign / ubah / lepas label warna gambar (BR-PM-17)
+export const updateImageColorController = catchAsync(
+  async (req: AuthRequest, res: Response, _next: NextFunction) => {
+    const userId = req.auth?.userId;
+    const { id, imageId } = req.params as unknown as ImageParams;
+    const { color } = req.body as UpdateImageColorBodyInput;
+
+    if (!userId) {
+      throw new UnauthorizedError("Silakan login terlebih dahulu");
+    }
+
+    const data = await updateImageColorService(id, imageId, color);
+
+    res.status(200).json({
+      success: true,
+      message: "Image color updated successfully",
       data,
     });
   },

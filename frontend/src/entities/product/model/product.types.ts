@@ -33,3 +33,13 @@ export interface CreateVariantPayload {
   stock: number;
 }
 export type UpdateVariantPayload = Partial<CreateVariantPayload>;
+
+// BARU: Opsi form-data untuk POST /products/:id/images (BR-PM-17)
+export interface UploadImageOptions {
+  color?: string | null;
+}
+
+// BARU: Payload JSON untuk PATCH /products/:id/images/:imageId (BR-PM-17)
+export interface UpdateImageColorPayload {
+  color: string | null;
+}

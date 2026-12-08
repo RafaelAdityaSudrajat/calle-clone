@@ -13,6 +13,8 @@ import {
   updateProductParams,
   updateVariantConfig,
   imageParamsConfig,
+  uploadImageBodyConfig, // BARU
+  updateImageColorBodyConfig, // BARU
 } from "./product_v2.schema";
 import { validate } from "../../middlewares/validate";
 import {
@@ -29,6 +31,7 @@ import {
   softDeleteProductController,
   softDeleteVariantController,
   unpublishProductController,
+  updateImageColorController, // BARU
   updateProductController,
   updateStockController,
   updateVariantController,
@@ -162,7 +165,18 @@ router.post(
   requireAdmin,
   validate(getProductDetailParams),
   imageUpload,
+  validate(uploadImageBodyConfig), // BARU: divalidasi setelah Multer mem-parse multipart form
   uploadImageController,
+);
+
+// BARU: Assign / ubah / lepas label warna gambar (BR-PM-17)
+router.patch(
+  "/:id/images/:imageId",
+  authenticate,
+  requireAdmin,
+  validate(imageParamsConfig),
+  validate(updateImageColorBodyConfig),
+  updateImageColorController,
 );
 
 router.patch(
