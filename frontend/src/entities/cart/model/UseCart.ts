@@ -1,31 +1,27 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getCartKeys } from "./cart.query-keys";
-import { cartApi } from "../api/cartApi";
-import type { UpdateCartResponse } from "./cart.types";
-import { toast } from "sonner";
-import type { updateCartInputValues } from "@/features/cart/addToCart/model/cart.schema";
+// Payload request ke backend (snake_case sesuai cart.schema.ts backend)
 
-export function useGetCart() {
-  return useQuery({
-    queryKey: getCartKeys(),
-    queryFn: () => cartApi.getAll(),
-    staleTime: 1000 * 60 * 2, // 2 menit — products ga perlu terlalu sering refetch
-  });
+export interface AddToCartPayload {
+  product_variant_id: string;
+  quantity: number;
 }
 
-export const useAddCart = () => {
-  const queryClient = useQueryClient();
+export interface UpdateCartItemPayload {
+  quantity: number;
+}
 
-  return useMutation<UpdateCartResponse, Error, updateCartInputValues>({
-    mutationFn: cartApi.addCartApi,
-    onSuccess: (response) => {
-      queryClient.invalidateQueries({
-        queryKey: getCartKeys(),
-      });
-      toast.success(response.message);
-    },
-    onError: (error) => {
-      toast.error(error.message);
-    },
-  });
-};
+export interface ShippingAddressPayload {
+  recipient_name: string;
+  phone: string;
+  address_line: string;
+  city: string;
+  postal_code: string;
+}
+
+export interface CheckoutPayload {
+  shipping_address: ShippingAddressPayload;
+  confirm_price_change?: boolean;
+}
+
+export interface CheckoutRequestOptions {
+  idempotencyKey: string;
+}

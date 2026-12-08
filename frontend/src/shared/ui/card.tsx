@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 
 interface CardProps {
-  title: string;
+  title?: string;
   description?: string;
   tone?: "default" | "danger";
   children: ReactNode;

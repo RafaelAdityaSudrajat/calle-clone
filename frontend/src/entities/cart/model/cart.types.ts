@@ -1,34 +1,27 @@
-import type { ProductVariant } from "@/entities/product/model/product.types";
+// Payload request ke backend (snake_case sesuai cart.schema.ts backend)
 
-export type CartStatus = "ACTIVE" | "CHECKOUT_IN_PROGRESS";
-
-export interface CartItem {
-  id: string;
-  cartId: string;
-  productVariantId: string;
+export interface AddToCartPayload {
+  product_variant_id: string;
   quantity: number;
-  createdAt: string;
-  updatedAt: string;
-  productVariant: ProductVariant;
 }
 
-export interface CartList {
-  id: string;
-  userId: string;
-  status: CartStatus;
-  createdAt: string;
-  updatedAt: string;
-  cartItems: CartItem[];
+export interface UpdateCartItemPayload {
+  quantity: number;
 }
 
-export interface CartResponse {
-  data: CartList;
-  success: boolean;
-  message: string;
+export interface ShippingAddressPayload {
+  recipient_name: string;
+  phone: string;
+  address_line: string;
+  city: string;
+  postal_code: string;
 }
 
-export interface UpdateCartResponse {
-  data: CartItem;
-  success: boolean;
-  message: string;
+export interface CheckoutPayload {
+  shipping_address: ShippingAddressPayload;
+  confirm_price_change?: boolean;
+}
+
+export interface CheckoutRequestOptions {
+  idempotencyKey: string;
 }

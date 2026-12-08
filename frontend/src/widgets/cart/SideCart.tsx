@@ -19,7 +19,7 @@ function SideCart({ cartTrigger, onClose }: SideCartProps) {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Panel */}
-        <CartList onClose={onClose} />
+        {/* <CartList onClose={onClose} /> */}
       </div>
     </BackDrop>
   );

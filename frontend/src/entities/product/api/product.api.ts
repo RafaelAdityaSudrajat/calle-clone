@@ -18,7 +18,9 @@ import type {
   ProductDetailOptions,
   ProductListParams,
   ProductPayload,
+  UpdateImageColorPayload, // BARU
   UpdateVariantPayload,
+  UploadImageOptions, // BARU
   VariantListParams,
 } from "../model/product.types";
 
@@ -133,9 +135,16 @@ export const uploadProductImage = async (
   productId: string,
   file: File,
   onProgress?: (percent: number) => void,
+  options?: UploadImageOptions, // BARU
 ) => {
   const form = new FormData();
   form.append("file", file); // nama field wajib "file" (sesuai controller)
+
+  const trimmedColor = options?.color?.trim(); // BARU
+  if (trimmedColor) {
+    // BARU
+    form.append("color", trimmedColor); // BARU
+  } // BARU
 
   // Jangan set Content-Type manual: Axios mengisi boundary multipart sendiri.
   const res = await http.post(`${BASE}/${productId}/images`, form, {
@@ -144,6 +153,16 @@ export const uploadProductImage = async (
       if (e.total) onProgress?.(Math.round((e.loaded / e.total) * 100));
     },
   });
+  return parse(imageSchema, res.data);
+};
+
+// BARU: Assign / ubah / lepas label warna gambar (BR-PM-17)
+export const updateProductImageColor = async (
+  productId: string,
+  imageId: string,
+  payload: UpdateImageColorPayload,
+) => {
+  const res = await http.patch(`${BASE}/${productId}/images/${imageId}`, payload);
   return parse(imageSchema, res.data);
 };
 

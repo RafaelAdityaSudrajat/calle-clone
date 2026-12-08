@@ -4,7 +4,7 @@ import { VariantCreateModal } from "@/features/products/variant-create";
 import { DeleteVariantDialog } from "@/features/products/variant-delete";
 import { VariantEditModal } from "@/features/products/variant-edit";
 import { VariantStockEditor } from "@/features/products/variant-stock";
-import { formatRupiah } from "@/shared/lib/format-currency";
+import { formatRupiah } from "@/shared/utils/formatRupiah";
 import { Button, Card, EmptyState } from "@/shared/ui";
 
 type DialogState =
