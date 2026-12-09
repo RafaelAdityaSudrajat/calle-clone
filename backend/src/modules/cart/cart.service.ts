@@ -17,6 +17,7 @@ import { CartErrors } from "./cart.errors";
 import { findOwnedCartItem, lockCartRow } from "./helper.cart.service";
 
 type OrderWithItems = Prisma.OrderGetPayload<{ include: { items: true } }>;
+const ORDER_EXPIRY_MS = 60 * 60 * 1000;
 
 function toCheckoutResultDto(
   order: OrderWithItems,
@@ -36,6 +37,7 @@ function toCheckoutResultDto(
       quantity: i.quantity,
       subtotal: toMoneyString(i.subtotal),
     })),
+    expires_at: order.expiresAt.toISOString(), // BARU
     created_at: order.createdAt.toISOString(),
     idempotent_replay: replay,
   };
@@ -483,30 +485,33 @@ export async function checkoutService(
       }
     }
 
+    const expiresAt = new Date(Date.now() + ORDER_EXPIRY_MS); // BARU
+
     // 6. Buat order + snapshot item (harga dibekukan di sini).
     const created = await tx.order.create({
-      data: {
-        userId,
-        totalAmount,
-        shippingRecipientName: shippingAddress.recipientName,
-        shippingPhone: shippingAddress.phone,
-        shippingAddressLine: shippingAddress.addressLine,
-        shippingCity: shippingAddress.city,
-        shippingPostalCode: shippingAddress.postalCode,
-        idempotencyKey,
-        items: {
-          create: lines.map((l) => ({
-            productVariantId: l.variant.id,
-            productName: l.variant.product.name,
-            variantSku: l.variant.sku,
-            unitPrice: l.unitPrice,
-            quantity: l.quantity,
-            subtotal: l.lineSubtotal,
-          })),
-        },
+    data: {
+      userId,
+      totalAmount,
+      shippingRecipientName: shippingAddress.recipientName,
+      shippingPhone: shippingAddress.phone,
+      shippingAddressLine: shippingAddress.addressLine,
+      shippingCity: shippingAddress.city,
+      shippingPostalCode: shippingAddress.postalCode,
+      idempotencyKey,
+      expiresAt, // BARU
+      items: {
+        create: lines.map((l) => ({
+          productVariantId: l.variant.id,
+          productName: l.variant.product.name,
+          variantSku: l.variant.sku,
+          unitPrice: l.unitPrice,
+          quantity: l.quantity,
+          subtotal: l.lineSubtotal,
+        })),
       },
-      include: { items: { orderBy: { createdAt: "asc" } } },
-    });
+    },
+    include: { items: { orderBy: { createdAt: "asc" } } },
+  });
 
     // 7. Kosongkan cart. Cart-nya sendiri tetap ada.
     await tx.cartItem.deleteMany({ where: { cartId: cart.id } });

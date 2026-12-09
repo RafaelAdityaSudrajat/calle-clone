@@ -2,17 +2,17 @@ import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate";
 import { UnauthorizedError } from "../../lib/errors";
 import catchAsync from "../../lib/catchAsync";
-import { getOrderByIdService, getOrdersService } from "./order.service";
-import { ListOrdersQuery, OrderParams } from "./order.schema";
+import {
+  cancelOrderService, // BARU
+  getOrderByIdService,
+  getOrdersService,
+} from "./order.service";
+import {
+  CancelOrderInput, // BARU
+  ListOrdersQuery,
+  OrderParams,
+} from "./order.schema";
 
-/**
- * GET /api/v1/orders
- *
- * Query sudah divalidasi & di-coerce oleh middleware `validate`
- * (lihat listOrdersSchema), dan hasilnya disimpan di req.validatedQuery
- * -- BUKAN di req.query, karena Express 5 membuat req.query read-only.
- * Pola ini sama dengan req.validatedHeaders di checkoutController.
- */
 export const listOrdersController = catchAsync(
   async (req: AuthRequest, res: Response, _next: NextFunction) => {
     const userId = req.auth?.userId;
@@ -22,8 +22,6 @@ export const listOrdersController = catchAsync(
 
     const query = req.validatedQuery as ListOrdersQuery | undefined;
     if (!query) {
-      // Fail loud: lebih baik ketahuan saat development daripada
-      // diam-diam pakai default yang tidak diinginkan di production.
       throw new Error(
         "validatedQuery missing: pasang listOrdersSchema di route",
       );
@@ -58,6 +56,27 @@ export const getOrderByIdController = catchAsync(
     res.status(200).json({
       success: true,
       message: "Order retrieved successfully",
+      data,
+    });
+  },
+);
+
+// BARU: POST /api/v1/orders/:orderId/cancel
+export const cancelOrderController = catchAsync(
+  async (req: AuthRequest, res: Response, _next: NextFunction) => {
+    const userId = req.auth?.userId;
+    if (!userId) {
+      throw new UnauthorizedError("Silakan login terlebih dahulu");
+    }
+
+    const orderId = req.params.orderId as string;
+    const input = (req.body as CancelOrderInput | undefined) ?? {};
+
+    const data = await cancelOrderService(userId, orderId, input);
+
+    res.status(200).json({
+      success: true,
+      message: "Order cancelled successfully",
       data,
     });
   },

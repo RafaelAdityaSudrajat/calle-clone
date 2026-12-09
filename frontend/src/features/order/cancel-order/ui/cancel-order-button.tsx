@@ -5,11 +5,13 @@ import { CancelOrderDialog } from "./cancel-order-dialog";
 
 export interface CancelOrderButtonProps {
   order: OrderDetail;
+  disabled?: boolean; // BARU
   onCancelled?: (updatedOrder: OrderDetail) => void;
 }
 
 export const CancelOrderButton = ({
   order,
+  disabled = false, // BARU
   onCancelled,
 }: CancelOrderButtonProps) => {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -23,8 +25,9 @@ export const CancelOrderButton = ({
       <Button
         type="button"
         variant="secondary"
+        disabled={disabled} // BARU
         onClick={() => setDialogOpen(true)}
-        className="w-full rounded-xl py-2.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+        className="w-full rounded-xl py-2.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
       >
         Batalkan Pesanan
       </Button>

@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom"; // v7: dari "react-router"
 import { formatDate } from "@/shared/lib/format-date";
 import { formatOrderMoney } from "../model/order.helpers";
-import type { OrderSummary } from "../model/order.schema"; // BARU
+import type { OrderSummary } from "../model/order.schema";
 import { OrderStatusBadge, PaymentStatusBadge } from "./order-status-badge";
 
 export interface OrderCardProps {
-  order: OrderSummary; // BARU
+  order: OrderSummary;
 }
 
 export const OrderCard = ({ order }: OrderCardProps) => {
@@ -13,7 +13,6 @@ export const OrderCard = ({ order }: OrderCardProps) => {
 
   return (
     <article className="p-4 transition-shadow bg-white border border-gray-200 rounded-xl hover:shadow-xs sm:p-5">
-      {/* Header Kartu: ID Order, Tanggal & Status */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
         <div className="flex flex-wrap items-center text-xs text-gray-500 gap-x-3 gap-y-1">
           <span className="font-mono font-semibold text-gray-900">
@@ -29,7 +28,6 @@ export const OrderCard = ({ order }: OrderCardProps) => {
         </div>
       </div>
 
-      {/* Ringkasan Jumlah Jenis Produk & Total Tagihan */}
       <div className="flex flex-col justify-between gap-4 mt-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="text-sm font-semibold text-gray-900">
@@ -39,7 +37,7 @@ export const OrderCard = ({ order }: OrderCardProps) => {
             {order.paid_at
               ? `Dibayar pada ${formatDate(order.paid_at)}`
               : order.status === "PENDING_PAYMENT"
-                ? "Menunggu penyelesaian pembayaran"
+                ? `Bayar sebelum ${formatDate(order.expires_at)}` // BARU
                 : "Transaksi dibatalkan"}
           </p>
         </div>

@@ -1,4 +1,3 @@
-import LayoutSecondary from "@/widgets/layout/LayoutSecondary";
 // import AccountAction from "../../widgets/account/AccountAction";
 import LoginModal from "@/widgets/auth/LoginModal";
 import RegisterModal from "@/widgets/auth/RegisterModal";

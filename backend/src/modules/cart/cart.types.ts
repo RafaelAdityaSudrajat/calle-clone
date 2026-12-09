@@ -62,6 +62,7 @@ export interface CheckoutResultDto {
   payment_status: "UNPAID" | "PAID" | "FAILED" | "REFUNDED";
   total_amount: string;
   items: OrderItemDto[];
+  expires_at: string; // BARU: ISO 8601 (created_at + 1 jam)
   created_at: string; // ISO 8601
   /** true jika request ini adalah replay dari Idempotency-Key yang sama */
   idempotent_replay: boolean;

@@ -6,6 +6,9 @@ export {
   orderShippingAddressSchema,
   orderStatusSchema,
   orderSummarySchema,
+  paymentAttemptSchema,
+  paymentAttemptStatusSchema,
+  paymentMethodSchema,
   paymentStatusSchema,
   type OrderDetail,
   type OrderItem,
@@ -14,19 +17,35 @@ export {
   type OrderShippingAddress,
   type OrderStatus,
   type OrderSummary,
+  type PaymentAttempt,
+  type PaymentAttemptStatus,
+  type PaymentMethod,
   type PaymentStatus,
 } from "./model/order.schema";
 
-export type { OrderListParams } from "./model/order.types";
+export type {
+  CancelOrderPayload,
+  InitiatePaymentPayload,
+  OrderListParams,
+  SimulatePaymentPayload,
+} from "./model/order.types";
 
 export {
   formatOrderMoney,
+  getPaymentMethodLabel,
   ORDER_STATUS_META,
   parseOrderMoney,
+  PAYMENT_METHOD_OPTIONS,
   PAYMENT_STATUS_META,
 } from "./model/order.helpers";
 
-export { getOrderById, getOrders } from "./api/order.api";
+export {
+  cancelOrder,
+  getOrderById,
+  getOrders,
+  initiateOrderPayment,
+  simulatePayment,
+} from "./api/order.api";
 
 export {
   orderKeys,
