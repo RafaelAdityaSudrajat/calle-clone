@@ -63,6 +63,21 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum PaymentAttemptStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  VIRTUAL_ACCOUNT_BCA
+  VIRTUAL_ACCOUNT_MANDIRI
+  QRIS
+  EWALLET_GOPAY
+}
+
 model User {
   id String @id @default(uuid())
 
@@ -289,36 +304,34 @@ model CartItem {
 }
 
 model Order {
-  id String @id @default(uuid())
+  id                    String        @id @default(uuid())
+  userId                String
+  user                  User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status                OrderStatus   @default(PENDING_PAYMENT)
+  paymentStatus         PaymentStatus @default(UNPAID)
+  totalAmount           Decimal       @db.Decimal(12, 2)
 
-  userId String
-  user   User   @relation(fields: [userId], references: [id])
-
-  status        OrderStatus   @default(PENDING_PAYMENT)
-  paymentStatus PaymentStatus @default(UNPAID)
-
-  totalAmount Decimal @db.Decimal(12, 2)
-
-  paidAt DateTime?
-
-  // Snapshot alamat (DD-05)
   shippingRecipientName String
   shippingPhone         String
   shippingAddressLine   String
   shippingCity          String
   shippingPostalCode    String
+  idempotencyKey        String
 
-  // Idempotency (DD-11)
-  idempotencyKey String
+  expiresAt             DateTime      // BARU: createdAt + 1 jam (immutable)
+  paidAt                DateTime?
+  cancelledAt           DateTime?     // BARU
+  cancelReason          String?       // BARU
 
-  items OrderItem[]
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  items                 OrderItem[]
+  payments              Payment[]     // BARU: Relasi 1:N ke percobaan pembayaran
 
   @@unique([userId, idempotencyKey])
-  @@index([userId])
-  @@index([userId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, expiresAt])        // BARU: Index wajib untuk background expiry sweep
 }
 
 model OrderItem {
@@ -343,4 +356,26 @@ model OrderItem {
 
   @@index([orderId])
   @@index([productVariantId])
+}
+
+model Payment {
+  id                String               @id @default(uuid())
+  orderId           String
+  order             Order                @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  provider          String               @default("SIMULATOR")
+  method            PaymentMethod
+  referenceCode     String               @unique
+  amount            Decimal              @db.Decimal(12, 2)
+  status            PaymentAttemptStatus @default(PENDING)
+
+  expiresAt         DateTime             // Mewarisi Order.expiresAt
+  paidAt            DateTime?
+  rawWebhookPayload Json?                // Audit log payload webhook yang diterima
+
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@index([orderId])
+  @@index([status, expiresAt])
 }

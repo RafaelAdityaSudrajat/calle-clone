@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const isoDate = z.iso.datetime();
 
-// ── Status Order & Pembayaran (sesuai schema.prisma & order.types.ts) ──
+// ── Status Order & Pembayaran ────────────────────────────────────
 export const orderStatusSchema = z.enum([
   "PENDING_PAYMENT",
   "PAID",
@@ -18,6 +18,39 @@ export const paymentStatusSchema = z.enum([
 ]);
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
 
+// BARU: Enum metode & status percobaan pembayaran (sesuai tabel Payment)
+export const paymentMethodSchema = z.enum([
+  "VIRTUAL_ACCOUNT_BCA",
+  "VIRTUAL_ACCOUNT_MANDIRI",
+  "QRIS",
+  "EWALLET_GOPAY",
+]);
+export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
+
+export const paymentAttemptStatusSchema = z.enum([
+  "PENDING",
+  "PAID",
+  "FAILED",
+  "EXPIRED",
+  "CANCELLED",
+]);
+export type PaymentAttemptStatus = z.infer<typeof paymentAttemptStatusSchema>;
+
+// BARU: Kontrak PaymentDto dari backend
+export const paymentAttemptSchema = z.object({
+  id: z.uuid(),
+  order_id: z.uuid(),
+  provider: z.string(),
+  method: paymentMethodSchema,
+  reference_code: z.string(),
+  amount: z.string(),
+  status: paymentAttemptStatusSchema,
+  expires_at: isoDate,
+  paid_at: isoDate.nullable(),
+  created_at: isoDate,
+});
+export type PaymentAttempt = z.infer<typeof paymentAttemptSchema>;
+
 export const orderPaginationSchema = z.object({
   page: z.number().int(),
   limit: z.number().int(),
@@ -26,7 +59,7 @@ export const orderPaginationSchema = z.object({
 });
 export type OrderPagination = z.infer<typeof orderPaginationSchema>;
 
-// ── Snapshot Alamat & Item Order (DD-05, DD-06, BR-14) ────────────
+// ── Snapshot Alamat & Item Order ─────────────────────────────────
 export const orderShippingAddressSchema = z.object({
   recipient_name: z.string(),
   phone: z.string(),
@@ -36,7 +69,6 @@ export const orderShippingAddressSchema = z.object({
 });
 export type OrderShippingAddress = z.infer<typeof orderShippingAddressSchema>;
 
-// BARU: Diselaraskan dengan OrderItemDto backend (murni snapshot tanpa join)
 export const orderItemSchema = z.object({
   id: z.uuid(),
   product_variant_id: z.uuid(),
@@ -48,28 +80,26 @@ export const orderItemSchema = z.object({
 });
 export type OrderItem = z.infer<typeof orderItemSchema>;
 
-// ── List Item Riwayat Pesanan (GET /orders -> OrderSummaryDto) ────
-// BARU: Diselaraskan dengan OrderSummaryDto backend
+// ── List Item Riwayat Pesanan (GET /orders) ──────────────────────
 export const orderSummarySchema = z.object({
   id: z.uuid(),
   status: orderStatusSchema,
   payment_status: paymentStatusSchema,
   total_amount: z.string(),
   total_items: z.number().int(),
+  expires_at: isoDate, // BARU
   created_at: isoDate,
   paid_at: isoDate.nullable(),
 });
 export type OrderSummary = z.infer<typeof orderSummarySchema>;
 
-// BARU: Key array adalah `orders` (bukan `items`) sesuai OrderListDto backend
 export const orderListResponseSchema = z.object({
   orders: z.array(orderSummarySchema),
   pagination: orderPaginationSchema,
 });
 export type OrderListResponse = z.infer<typeof orderListResponseSchema>;
 
-// ── Detail Lengkap Pesanan (GET /orders/:orderId -> OrderDetailDto) ─
-// BARU: `paid_at` di level root tanpa objek `payment`
+// ── Detail Lengkap Pesanan (GET /orders/:orderId) ────────────────
 export const orderDetailSchema = z.object({
   id: z.uuid(),
   status: orderStatusSchema,
@@ -77,8 +107,12 @@ export const orderDetailSchema = z.object({
   total_amount: z.string(),
   shipping_address: orderShippingAddressSchema,
   items: z.array(orderItemSchema),
+  expires_at: isoDate, // BARU
+  paid_at: isoDate.nullable(),
+  cancelled_at: isoDate.nullable(), // BARU
+  cancel_reason: z.string().nullable(), // BARU
+  active_payment: paymentAttemptSchema.nullable(), // BARU
   created_at: isoDate,
   updated_at: isoDate,
-  paid_at: isoDate.nullable(),
 });
 export type OrderDetail = z.infer<typeof orderDetailSchema>;
