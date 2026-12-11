@@ -92,6 +92,8 @@ export async function getOrdersService(
         id: true,
         status: true,
         paymentStatus: true,
+        courier: true,
+        trackingNumber: true,
         totalAmount: true,
         expiresAt: true, // BARU
         paidAt: true,
@@ -105,6 +107,8 @@ export async function getOrdersService(
     id: o.id,
     status: o.status,
     payment_status: o.paymentStatus,
+    courier: o.courier,
+    tracking_number: o.trackingNumber,
     total_amount: toMoneyString(o.totalAmount),
     total_items: o._count.items,
     expires_at: o.expiresAt.toISOString(), // BARU

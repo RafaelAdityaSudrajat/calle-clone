@@ -126,6 +126,16 @@ export const OrderPaymentPanel = ({
               </dd>
             </div>
           )}
+
+          {/* BARU: Timestamp refund jika dibatalkan setelah bayar */}
+          {order.refunded_at && (
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-gray-500">Waktu Refund</dt>
+              <dd className="font-medium text-sky-700">
+                {formatDate(order.refunded_at)}
+              </dd>
+            </div>
+          )}
         </dl>
 
         {/* State 1: PENDING_PAYMENT -> Pilih Metode, Simulasi Bayar/Gagal, & Batalkan */}
@@ -144,6 +154,49 @@ export const OrderPaymentPanel = ({
                 onCancelled={onOrderUpdated}
               />
             </div>
+          </div>
+        )}
+
+        {/* BARU: State PROCESSING */}
+        {order.status === "PROCESSING" && (
+          <div
+            role="status"
+            className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-indigo-900"
+          >
+            <p className="font-semibold">Pesanan Sedang Dikemas</p>
+            <p className="mt-1 leading-relaxed text-indigo-800">
+              Tim gudang kami sedang menyiapkan dan mengecek kualitas produk
+              Anda sebelum diserahkan ke kurir.
+            </p>
+          </div>
+        )}
+
+        {/* BARU: State SHIPPED */}
+        {order.status === "SHIPPED" && (
+          <div
+            role="status"
+            className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 text-xs text-sky-900"
+          >
+            <p className="font-semibold">Pesanan Dalam Perjalanan</p>
+            <p className="mt-1 leading-relaxed text-sky-800">
+              Paket telah diserahkan ke{" "}
+              <span className="font-semibold">{order.courier ?? "kurir"}</span>.
+              Gunakan nomor resi di bagian pengiriman untuk melacak paket Anda.
+            </p>
+          </div>
+        )}
+
+        {/* BARU: State DELIVERED */}
+        {order.status === "DELIVERED" && (
+          <div
+            role="status"
+            className="rounded-xl border border-teal-200 bg-teal-50/70 p-3.5 text-xs text-teal-900"
+          >
+            <p className="font-semibold">Pesanan Selesai</p>
+            <p className="mt-1 leading-relaxed text-teal-800">
+              Terima kasih telah berbelanja! Pesanan Anda telah berhasil
+              diterima di alamat tujuan.
+            </p>
           </div>
         )}
 

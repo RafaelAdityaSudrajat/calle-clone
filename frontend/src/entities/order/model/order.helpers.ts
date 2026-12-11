@@ -9,8 +9,23 @@ export const ORDER_STATUS_META: Record<
     badgeClass: "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
   },
   PAID: {
-    label: "Dibayar / Diproses",
+    label: "Dibayar",
     badgeClass: "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200",
+  },
+  PROCESSING: {
+    // BARU
+    label: "Sedang Dikemas",
+    badgeClass: "bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200",
+  },
+  SHIPPED: {
+    // BARU
+    label: "Dalam Pengiriman",
+    badgeClass: "bg-sky-50 text-sky-800 ring-1 ring-sky-200",
+  },
+  DELIVERED: {
+    // BARU
+    label: "Selesai / Diterima",
+    badgeClass: "bg-teal-50 text-teal-800 ring-1 ring-teal-200",
   },
   CANCELLED: {
     label: "Dibatalkan",

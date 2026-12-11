@@ -155,9 +155,15 @@ export function toOrderWithPaymentDetailDto(
       quantity: i.quantity,
       subtotal: toMoneyString(i.subtotal),
     })),
+    courier: order.courier, // BARU
+    tracking_number: order.trackingNumber, // BARU
     expires_at: order.expiresAt.toISOString(),
+    processing_at: order.processingAt ? order.processingAt.toISOString() : null, // BARU
+    shipped_at: order.shippedAt ? order.shippedAt.toISOString() : null, // BARU
+    delivered_at: order.deliveredAt ? order.deliveredAt.toISOString() : null, // BARU
     paid_at: order.paidAt ? order.paidAt.toISOString() : null,
     cancelled_at: order.cancelledAt ? order.cancelledAt.toISOString() : null,
+    refunded_at: order.refundedAt ? order.refundedAt.toISOString() : null, // BARU
     cancel_reason: order.cancelReason,
     active_payment: selectActivePayment(order.payments),
     created_at: order.createdAt.toISOString(),

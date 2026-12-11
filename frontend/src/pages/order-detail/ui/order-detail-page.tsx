@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom"; // v7: dari "react-router"
 import {
   OrderStatusBadge,
@@ -10,6 +10,8 @@ import { formatDate } from "@/shared/lib/format-date";
 import { Card, EmptyState, ErrorState, Skeleton } from "@/shared/ui";
 import { OrderItemsSummary } from "@/widgets/order-items-summary";
 import { OrderPaymentPanel } from "@/widgets/order-payment-panel";
+import { toast } from "sonner";
+import { Check, Copy, Truck } from "lucide-react";
 
 const PageShell = ({ children }: { children: ReactNode }) => (
   <main className="max-w-6xl px-4 py-8 mx-auto space-y-6 sm:px-6 lg:px-8">
@@ -38,6 +40,7 @@ const OrderDetailSkeleton = () => (
 
 export const OrderDetailPage = () => {
   const { orderId = "" } = useParams<{ orderId: string }>();
+  const [copiedTracking, setCopiedTracking] = useState(false); // BARU
   const {
     data: order,
     isPending,
@@ -102,6 +105,25 @@ export const OrderDetailPage = () => {
 
   const shortOrderId = order.id.slice(0, 8).toUpperCase();
   const { shipping_address: address } = order;
+  const hasFulfillmentInfo = Boolean(
+    order.courier ||
+    order.tracking_number ||
+    order.processing_at ||
+    order.shipped_at ||
+    order.delivered_at,
+  ); // BARU
+
+  const handleCopyTracking = async (trackingNumber: string) => {
+    // BARU
+    try {
+      await navigator.clipboard.writeText(trackingNumber);
+      setCopiedTracking(true);
+      toast.success("Nomor resi disalin");
+      setTimeout(() => setCopiedTracking(false), 2000);
+    } catch {
+      toast.error("Gagal menyalin nomor resi");
+    }
+  };
 
   return (
     <PageShell>
@@ -136,10 +158,93 @@ export const OrderDetailPage = () => {
         </p>
       </header>
 
-      <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
-        {/* Kolom Kiri: Snapshot Produk & Alamat Pengiriman */}
+    <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
         <div className="space-y-6 lg:col-span-7">
           <OrderItemsSummary order={order} />
+
+          {/* BARU: Kartu Informasi Pengiriman & Nomor Resi */}
+          {hasFulfillmentInfo && (
+            <Card title="Informasi Pengiriman & Resi">
+              <div className="space-y-4 text-xs">
+                {(order.courier || order.tracking_number) && (
+                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50/50 p-3.5 sm:flex-row sm:items-center">
+                    <div className="flex items-start gap-2.5">
+                      <Truck
+                        className="mt-0.5 size-4 shrink-0 text-sky-700"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <p className="text-[11px] text-gray-500">
+                          Jasa Pengiriman
+                        </p>
+                        <p className="text-sm font-semibold text-gray-900">
+                          {order.courier ?? "-"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {order.tracking_number && (
+                      <div className="flex items-center gap-2">
+                        <div>
+                          <p className="text-[11px] text-gray-500">Nomor Resi</p>
+                          <code className="font-mono text-sm font-bold text-gray-900">
+                            {order.tracking_number}
+                          </code>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyTracking(order.tracking_number!)
+                          }
+                          aria-label="Salin nomor resi"
+                          className="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        >
+                          {copiedTracking ? (
+                            <>
+                              <Check className="size-3.5 text-emerald-600" />
+                              <span className="text-emerald-700">Tersalin</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="size-3.5" />
+                              <span>Salin</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <dl className="pt-3 space-y-2 border-t border-gray-100">
+                  {order.processing_at && (
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-gray-500">Mulai Dikemas</dt>
+                      <dd className="font-medium text-gray-900">
+                        {formatDate(order.processing_at)}
+                      </dd>
+                    </div>
+                  )}
+                  {order.shipped_at && (
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-gray-500">Diserahkan ke Kurir</dt>
+                      <dd className="font-medium text-gray-900">
+                        {formatDate(order.shipped_at)}
+                      </dd>
+                    </div>
+                  )}
+                  {order.delivered_at && (
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-gray-500">Diterima Pembeli</dt>
+                      <dd className="font-medium text-teal-700">
+                        {formatDate(order.delivered_at)}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+            </Card>
+          )}
 
           <Card title="Alamat Pengiriman">
             <dl className="space-y-2 text-sm">
@@ -164,7 +269,6 @@ export const OrderDetailPage = () => {
           </Card>
         </div>
 
-        {/* Kolom Kanan: Panel Pembayaran & Pembatalan */}
         <aside className="lg:sticky lg:top-6 lg:col-span-5">
           <OrderPaymentPanel order={order} />
         </aside>

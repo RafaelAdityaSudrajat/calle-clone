@@ -7,6 +7,8 @@ import categoryRoute from "../modules/category/category.route";
 import cartRoute from "../modules/cart/cart.route";
 import orderRoute from "../modules/order/order.route";
 import catalogRoute from "../modules/catalog/catalog.route";
+import AdminOrderRoute from "../modules/admin-orders/admin-order.route";
+
 
 const v1Router = Router();
 
@@ -14,6 +16,7 @@ const v1Router = Router();
 v1Router.use("/auth", authRoute);
 v1Router.use("/products", productRoute);
 v1Router.use("/admin/products_v2", productRoute_v2);
+v1Router.use("/admin/orders", AdminOrderRoute);
 v1Router.use("/category", categoryRoute);
 v1Router.use("/cart", cartRoute);
 v1Router.use("/orders", orderRoute);

@@ -48,11 +48,19 @@ enum AuditEvent {
   REFRESH_TOKEN_REUSE_DETECTED
 
   ADMIN_FORCE_RESET
+
+  ADMIN_ORDER_STATUS_UPDATED // BARU
+  ADMIN_ORDER_CANCELLED      // BARU
+  ADMIN_ORDER_REFUNDED       // BARU
+  ADMIN_ORDERS_EXPORTED      // BARU
 }
 
 enum OrderStatus {
   PENDING_PAYMENT
   PAID
+  PROCESSING // BARU: Sedang disiapkan / dikemas gudang
+  SHIPPED    // BARU: Diserahkan ke kurir + nomor resi
+  DELIVERED  // BARU: Diterima pembeli
   CANCELLED
 }
 
@@ -304,34 +312,51 @@ model CartItem {
 }
 
 model Order {
-  id                    String        @id @default(uuid())
-  userId                String
-  user                  User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  status                OrderStatus   @default(PENDING_PAYMENT)
-  paymentStatus         PaymentStatus @default(UNPAID)
-  totalAmount           Decimal       @db.Decimal(12, 2)
+  id String @id @default(uuid())
 
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  status        OrderStatus   @default(PENDING_PAYMENT)
+  paymentStatus PaymentStatus @default(UNPAID)
+
+  totalAmount Decimal @db.Decimal(12, 2)
+
+  // Metadata Fulfillment & Pengiriman (BARU)
+  courier        String?   @db.VarChar(60)
+  trackingNumber String?   @db.VarChar(100)
+  processingAt   DateTime?
+  shippedAt      DateTime?
+  deliveredAt    DateTime?
+
+  expiresAt    DateTime
+  paidAt       DateTime?
+  cancelledAt  DateTime?
+  refundedAt   DateTime? // BARU: Terisi saat admin melakukan refund
+  cancelReason String?
+
+  // Snapshot alamat (DD-05)
   shippingRecipientName String
   shippingPhone         String
   shippingAddressLine   String
   shippingCity          String
   shippingPostalCode    String
-  idempotencyKey        String
 
-  expiresAt             DateTime      // BARU: createdAt + 1 jam (immutable)
-  paidAt                DateTime?
-  cancelledAt           DateTime?     // BARU
-  cancelReason          String?       // BARU
+  // Idempotency (DD-11)
+  idempotencyKey String
 
-  createdAt             DateTime      @default(now())
-  updatedAt             DateTime      @updatedAt
+  items    OrderItem[]
+  payments Payment[]
 
-  items                 OrderItem[]
-  payments              Payment[]     // BARU: Relasi 1:N ke percobaan pembayaran
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([userId, idempotencyKey])
-  @@index([userId, createdAt])
-  @@index([status, expiresAt])        // BARU: Index wajib untuk background expiry sweep
+  @@index([userId])
+  @@index([userId, status, createdAt])
+  @@index([status, expiresAt])
+  @@index([status, createdAt]) // BARU: Index filter status admin
+  @@index([createdAt])         // BARU: Index sorting & filter tanggal admin
 }
 
 model OrderItem {

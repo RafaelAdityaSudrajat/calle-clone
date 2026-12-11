@@ -5,6 +5,8 @@ export type OrderSummaryDto = {
   id: string;
   status: OrderStatus;
   payment_status: PaymentStatus;
+  courier: string | null;
+  tracking_number: string | null;
   total_amount: string; // Decimal -> string, konsisten dengan cart & checkout
   total_items: number;
   expires_at: string; // BARU: ISO 8601

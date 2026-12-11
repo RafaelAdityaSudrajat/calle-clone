@@ -25,7 +25,8 @@ import { CheckoutPage } from "@/pages/checkout";
 import { StorefrontLayout } from "@/widgets/storefront-navbar";
 import { OrderHistoryPage } from "@/pages/order-history";
 import { OrderDetailPage } from "@/pages/order-detail";
-
+import { AdminOrdersPage } from "@/pages/admin-orders";
+import { AdminOrderDetailPage } from "@/pages/admin-order-detail";
 
 export function AppRouter() {
   return (
@@ -51,33 +52,39 @@ export function AppRouter() {
           path="/admin/products/:id"
           element={<AdminProductDetailPage />}
         />
-        <Route path="/account/security" element={<AccountSecurityPage />} />
+        <Route path="/admin/orders" element={<AdminOrdersPage />} />
+        <Route
+          path="/admin/orders/:orderId"
+          element={<AdminOrderDetailPage />}
+        />
       </Route>
 
       <Route element={<StorefrontLayout />}>
         <Route path="/account" element={<AccountPage />} />
         <Route path="/products" element={<CatalogPage />} />
         <Route path="/products/:slug" element={<ProductDetailPage />} />
+        <Route path="/community" element={<Comunity />} />
+        <Route path="/archives" element={<Archives />} />
+        <Route path="/about" element={<About />} />
 
         <Route element={<ProtectedRoute redirectTo="/account" />}>
           <Route path="/cart" element={<CartPage />} />
           <Route path="/checkout" element={<CheckoutPage />} />
           <Route path="/orders" element={<OrderHistoryPage />} />
           <Route path="/orders/:orderId" element={<OrderDetailPage />} />
+          <Route path="/account/security" element={<AccountSecurityPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
         </Route>
       </Route>
 
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/community" element={<Comunity />} />
-      <Route path="/archives" element={<Archives />} />
-      <Route path="/about" element={<About />} />
       <Route path="/products" element={<CatalogPage />} />
       <Route path="/products/:slug" element={<ProductDetailPage />} />
       <Route path="/checkout" element={<Checkout />} />
       <Route path="/dashboard" element={<DashboardHome />} />
       {/* <Route path="/dashboard/product" element={<DashboardAddProduct />} /> */}
       <Route path="/test" element={<Test />} />
-      <Route path="/verify-email" element={<VerifyEmailPage />} />
+
       {/* fallback jika route tidak ditemukan */}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

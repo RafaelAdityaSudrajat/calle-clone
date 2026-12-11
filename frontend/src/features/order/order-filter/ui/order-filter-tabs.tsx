@@ -7,10 +7,12 @@ const ORDER_STATUS_TABS: Array<{
 }> = [
   { value: "all", label: "Semua Pesanan" },
   { value: "PENDING_PAYMENT", label: "Menunggu Pembayaran" },
-  { value: "PAID", label: "Dibayar / Diproses" },
+  { value: "PAID", label: "Dibayar" },
+  { value: "PROCESSING", label: "Sedang Dikemas" }, // BARU
+  { value: "SHIPPED", label: "Dikirim" }, // BARU
+  { value: "DELIVERED", label: "Selesai" }, // BARU
   { value: "CANCELLED", label: "Dibatalkan" },
 ];
-
 export interface OrderFilterTabsProps {
   activeStatus?: OrderStatus;
   onChangeStatus: (status: OrderStatus | "all") => void;
