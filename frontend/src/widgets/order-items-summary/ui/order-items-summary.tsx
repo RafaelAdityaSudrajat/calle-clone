@@ -3,7 +3,7 @@ import { formatOrderMoney, type OrderDetail } from "@/entities/order";
 import { Card } from "@/shared/ui";
 
 export interface OrderItemsSummaryProps {
-  order: OrderDetail;
+  order: Pick<OrderDetail, "items" | "total_amount">; // BARU
 }
 
 export const OrderItemsSummary = ({ order }: OrderItemsSummaryProps) => {

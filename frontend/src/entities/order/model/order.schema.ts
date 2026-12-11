@@ -6,6 +6,9 @@ const isoDate = z.iso.datetime();
 export const orderStatusSchema = z.enum([
   "PENDING_PAYMENT",
   "PAID",
+  "PROCESSING", // BARU
+  "SHIPPED", // BARU
+  "DELIVERED", // BARU
   "CANCELLED",
 ]);
 export type OrderStatus = z.infer<typeof orderStatusSchema>;
@@ -87,7 +90,9 @@ export const orderSummarySchema = z.object({
   payment_status: paymentStatusSchema,
   total_amount: z.string(),
   total_items: z.number().int(),
-  expires_at: isoDate, // BARU
+  courier: z.string().nullable(), // BARU
+  tracking_number: z.string().nullable(), // BARU
+  expires_at: isoDate,
   created_at: isoDate,
   paid_at: isoDate.nullable(),
 });
@@ -107,11 +112,17 @@ export const orderDetailSchema = z.object({
   total_amount: z.string(),
   shipping_address: orderShippingAddressSchema,
   items: z.array(orderItemSchema),
-  expires_at: isoDate, // BARU
+  courier: z.string().nullable(), // BARU
+  tracking_number: z.string().nullable(), // BARU
+  expires_at: isoDate,
+  processing_at: isoDate.nullable(), // BARU
+  shipped_at: isoDate.nullable(), // BARU
+  delivered_at: isoDate.nullable(), // BARU
   paid_at: isoDate.nullable(),
-  cancelled_at: isoDate.nullable(), // BARU
-  cancel_reason: z.string().nullable(), // BARU
-  active_payment: paymentAttemptSchema.nullable(), // BARU
+  cancelled_at: isoDate.nullable(),
+  refunded_at: isoDate.nullable(), // BARU
+  cancel_reason: z.string().nullable(),
+  active_payment: paymentAttemptSchema.nullable(),
   created_at: isoDate,
   updated_at: isoDate,
 });

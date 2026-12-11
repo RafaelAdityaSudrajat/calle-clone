@@ -8,7 +8,6 @@ import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
 import v1Router from "./routes/v1.router";
 import paymentRoute from "./modules/payments/payment.route";
 
-
 const app = express();
 
 app.use(morgan("dev"));
@@ -18,12 +17,8 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json());
-app.use(cookieParser());
 
-// routes nanti ditambah di sini
-app.use("/api/v1", v1Router);
-
+// Cukup satu kali di atas agar req.rawBody terisi untuk verifikasi HMAC webhook
 app.use(
   express.json({
     verify: (req, _res, buf) => {
@@ -31,7 +26,20 @@ app.use(
     },
   }),
 );
+app.use(cookieParser());
+app.set("etag", false);
 
+app.use("/api", (_req, res, next) => {
+  res.setHeader(
+    "Cache-Control",
+    "no-store, no-cache, must-revalidate, proxy-revalidate",
+  );
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  next();
+});
+
+app.use("/api/v1", v1Router);
 app.use("/api/v1/payments", paymentRoute);
 
 app.use(notFoundHandler);

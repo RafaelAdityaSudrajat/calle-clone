@@ -16,6 +16,10 @@ const REFRESH_URL = "/auth/refresh";
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
   withCredentials: true, // wajib agar cookie httpOnly ikut terkirim
+  headers: {
+    "Cache-Control": "no-cache",
+    Pragma: "no-cache",
+  },
   timeout: 15_000,
 });
 

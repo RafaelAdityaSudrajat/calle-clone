@@ -1,7 +1,13 @@
 import { z } from "zod";
 
-const ORDER_STATUSES = ["PENDING_PAYMENT", "PAID", "CANCELLED"] as const;
-
+const ORDER_STATUSES = [
+  "PENDING_PAYMENT",
+  "PAID",
+  "PROCESSING", // BARU
+  "SHIPPED", // BARU
+  "DELIVERED", // BARU
+  "CANCELLED",
+] as const;
 const page = z.coerce
   .number({ error: "page must be a number" })
   .int({ error: "page must be an integer" })

@@ -47,15 +47,44 @@ export {
   simulatePayment,
 } from "./api/order.api";
 
-export {
-  orderKeys,
-  useOrderDetail,
-  useOrders,
-} from "./api/order.queries";
+export { orderKeys, useOrderDetail, useOrders } from "./api/order.queries";
 
-export {
-  OrderStatusBadge,
-  PaymentStatusBadge,
-} from "./ui/order-status-badge";
+export { OrderStatusBadge, PaymentStatusBadge } from "./ui/order-status-badge";
 
 export { OrderCard, type OrderCardProps } from "./ui/order-card";
+
+export {
+  adminOrderAuditLogSchema,
+  adminOrderCustomerSchema,
+  adminOrderDetailSchema,
+  adminOrderListResponseSchema,
+  adminOrderSummarySchema,
+  fulfillmentTargetStatusSchema,
+  type AdminOrderAuditLog,
+  type AdminOrderCustomer,
+  type AdminOrderDetail,
+  type AdminOrderListResponse,
+  type AdminOrderSummary,
+  type FulfillmentTargetStatus,
+} from "./model/admin-order.schema";
+
+export type {
+  AdminCancelOrderPayload,
+  AdminOrderFilterParams,
+  AdminOrderListParams,
+  UpdateAdminOrderStatusPayload,
+} from "./model/admin-order.types";
+
+export {
+  cancelAdminOrder,
+  exportAdminOrdersCsv,
+  getAdminOrderById,
+  getAdminOrders,
+  updateAdminOrderStatus,
+} from "./api/admin-order.api";
+
+export {
+  adminOrderKeys,
+  useAdminOrderDetail,
+  useAdminOrders,
+} from "./api/admin-order.queries";

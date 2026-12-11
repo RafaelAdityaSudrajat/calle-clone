@@ -40,6 +40,40 @@ export const OrderCard = ({ order }: OrderCardProps) => {
                 ? `Bayar sebelum ${formatDate(order.expires_at)}` // BARU
                 : "Transaksi dibatalkan"}
           </p>
+
+          {/* BARU: Ringkasan status fulfillment & nomor resi */}
+          {order.status === "SHIPPED" && order.tracking_number ? (
+            <p className="text-xs text-sky-700">
+              Dikirim via{" "}
+              <span className="font-semibold">{order.courier ?? "Kurir"}</span>{" "}
+              · Resi:{" "}
+              <code className="rounded bg-sky-50 px-1.5 py-0.5 font-mono font-semibold text-sky-900">
+                {order.tracking_number}
+              </code>
+            </p>
+          ) : order.status === "DELIVERED" ? (
+            <p className="text-xs text-teal-700">
+              Pesanan telah diterima{order.courier ? ` (${order.courier})` : ""}
+            </p>
+          ) : order.status === "PROCESSING" ? (
+            <p className="text-xs text-indigo-700">
+              Pesanan sedang dikemas oleh tim gudang
+            </p>
+          ) : order.paid_at ? (
+            <p className="text-xs text-gray-500">
+              Dibayar pada {formatDate(order.paid_at)}
+            </p>
+          ) : order.status === "PENDING_PAYMENT" ? (
+            <p className="text-xs text-gray-500">
+              Bayar sebelum {formatDate(order.expires_at)}
+            </p>
+          ) : (
+            <p className="text-xs text-gray-500">
+              {order.payment_status === "REFUNDED"
+                ? "Dibatalkan (Dana dikembalikan)"
+                : "Transaksi dibatalkan"}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center justify-between gap-4 pt-3 border-t border-gray-100 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">

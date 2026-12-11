@@ -52,9 +52,15 @@ export type OrderWithPaymentDetailDto = {
   total_amount: string;
   shipping_address: PaymentShippingAddressDto;
   items: PaymentOrderItemDto[];
+  courier: string | null; // BARU
+  tracking_number: string | null; // BARU
   expires_at: string;
+  processing_at: string | null; // BARU
+  shipped_at: string | null; // BARU
+  delivered_at: string | null; // BARU
   paid_at: string | null;
   cancelled_at: string | null;
+  refunded_at: string | null; // BARU
   cancel_reason: string | null;
   active_payment: PaymentDto | null;
   created_at: string;
