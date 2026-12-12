@@ -10,7 +10,7 @@ const AdminCategoriesPage = () => {
   const close = useCategoryDialogStore((s) => s.close);
 
   return (
-    <DashboardLayout>
+    <div className="w-full px-4 py-4 mx-auto space-y-4 max-w-7xl sm:px-6 lg:px-8">
       <h1 className="mb-6 text-xl tracking-tight font-extralight text-dashboardTextPrimary">
         Add Category
       </h1>
@@ -22,7 +22,7 @@ const AdminCategoriesPage = () => {
         category={dialog.type === "edit" ? dialog.category : null}
         onClose={close}
       />
-    </DashboardLayout>
+    </div>
   );
 };
 
