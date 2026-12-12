@@ -27,39 +27,42 @@ import { OrderHistoryPage } from "@/pages/order-history";
 import { OrderDetailPage } from "@/pages/order-detail";
 import { AdminOrdersPage } from "@/pages/admin-orders";
 import { AdminOrderDetailPage } from "@/pages/admin-order-detail";
+import { AdminLayout } from "@/widgets/admin-layout";
 
 export function AppRouter() {
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
-
-      <Route
-        element={
-          <ProtectedRoute allowedRoles={["ADMIN"]} redirectTo="/account" />
-        }
-      >
-        <Route path="/admin/category" element={<AdminAddCategory />} />
-        <Route path="/admin/products" element={<AdminProductsPage />} />
+      <Route element={<AdminLayout />}>
         <Route
-          path="/admin/products/create"
-          element={<AdminProductCreatePage />}
-        />
-        <Route
-          path="/admin/products/low-stock"
-          element={<AdminLowStockPage />}
-        />
-        <Route
-          path="/admin/products/:id"
-          element={<AdminProductDetailPage />}
-        />
-        <Route path="/admin/orders" element={<AdminOrdersPage />} />
-        <Route
-          path="/admin/orders/:orderId"
-          element={<AdminOrderDetailPage />}
-        />
+          element={
+            <ProtectedRoute allowedRoles={["ADMIN"]} redirectTo="/account" />
+          }
+        >
+          <Route path="/admin/category" element={<AdminAddCategory />} />
+          <Route path="/admin/products" element={<AdminProductsPage />} />
+          <Route
+            path="/admin/products/create"
+            element={<AdminProductCreatePage />}
+          />
+          <Route
+            path="/admin/products/low-stock"
+            element={<AdminLowStockPage />}
+          />
+          <Route
+            path="/admin/products/:id"
+            element={<AdminProductDetailPage />}
+          />
+          <Route path="/admin/orders" element={<AdminOrdersPage />} />
+          <Route
+            path="/admin/orders/:orderId"
+            element={<AdminOrderDetailPage />}
+          />
+        </Route>
       </Route>
 
       <Route element={<StorefrontLayout />}>
+        <Route path="/" element={<Home />} />
+
         <Route path="/account" element={<AccountPage />} />
         <Route path="/products" element={<CatalogPage />} />
         <Route path="/products/:slug" element={<ProductDetailPage />} />

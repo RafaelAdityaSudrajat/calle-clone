@@ -1,9 +1,20 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Menu, Package, ShoppingBag, X } from "lucide-react"; // BARU: tambah Package
+import { useEffect, useState } from "react";
+import {
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Package,
+  ShoppingBag,
+  User,
+  X,
+} from "lucide-react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom"; // v7: dari "react-router"
 import { useCart } from "@/entities/cart";
-import { isApiError } from "@/shared/api";
+// Ganti import ini dengan hook/store /auth/me yang sudah ada di proyek Bos (misal dari @/entities/user atau @/features/auth)
+import { useLogout } from "@/features/auth-logout";
+
 import { cn } from "@/shared/lib/cn";
+import { useSessionStore } from "@/entities/session";
 
 interface NavItem {
   label: string;
@@ -27,10 +38,6 @@ const STOREFRONT_NAV_ITEMS: NavItem[] = [
 
 export interface StorefrontNavbarProps {
   brandName?: string;
-  /** Set false untuk sesi guest agar tidak memicu request GET /cart yang menghasilkan 401 */
-  isAuthenticated?: boolean;
-  /** Slot opsional di sisi kanan untuk tombol akun / logout */
-  accountSlot?: ReactNode;
 }
 
 export const StorefrontLayout = () => (
@@ -42,35 +49,35 @@ export const StorefrontLayout = () => (
 
 export const StorefrontNavbar = ({
   brandName = "CALLE",
-  isAuthenticated = true,
-  accountSlot,
 }: StorefrontNavbarProps) => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const {
-    data: cart,
-    isError,
-    error,
-  } = useCart({
+  // Langsung baca session user dari entity/feature auth (GET /api/v1/auth/me)
+  const user = useSessionStore((s) => s.user);
+  const userStatus = useSessionStore((s) => s.status);
+  const { mutate: logout, isPending: isLoggingOut } = useLogout();
+
+  const isAuthenticated = Boolean(user);
+  const isAdmin = user?.role === "ADMIN";
+
+  // Query cart hanya jalan jika user sudah terautentikasi (tidak tembak 401 saat guest)
+  const { data: cart } = useCart({
     enabled: isAuthenticated,
   });
 
-  // Tutup menu mobile otomatis saat rute atau filter koleksi berubah
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname, location.search]);
 
-  const isUnauthorized = isError && isApiError(error) && error.status === 401;
-  const showBuyerLinks = isAuthenticated && !isUnauthorized; // BARU
-  const totalQuantity = showBuyerLinks ? (cart?.total_quantity ?? 0) : 0; // BARU
+  const totalQuantity = isAuthenticated ? (cart?.total_quantity ?? 0) : 0;
   const badgeLabel = totalQuantity > 99 ? "99+" : String(totalQuantity);
 
   const activeCollection = searchParams.get("collection");
   const isCatalogPath = location.pathname === "/products";
   const isCartPath = location.pathname === "/cart";
-  const isOrdersPath = location.pathname.startsWith("/orders"); // BARU
+  const isOrdersPath = location.pathname.startsWith("/orders");
 
   const isNavItemActive = (item: NavItem) => {
     if (!isCatalogPath) return false;
@@ -87,7 +94,9 @@ export const StorefrontNavbar = ({
             type="button"
             aria-expanded={mobileMenuOpen}
             aria-controls="storefront-mobile-nav"
-            aria-label={mobileMenuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"}
+            aria-label={
+              mobileMenuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"
+            }
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             className="inline-flex items-center justify-center p-2 text-gray-700 rounded-lg hover:bg-gray-100 md:hidden"
           >
@@ -131,21 +140,19 @@ export const StorefrontNavbar = ({
           })}
         </nav>
 
-        {/* Kanan: Aksi Akun + Pesanan Saya + Ikon Keranjang dengan Badge Real-time */}
+        {/* Kanan: Admin Panel (ADMIN) + Pesanan Saya + Keranjang + Auth */}
         <div className="flex items-center gap-2.5 sm:gap-3">
-          {accountSlot ??
-            (!showBuyerLinks ? ( // BARU
-              <Link
-                to="/login"
-                state={{ from: `${location.pathname}${location.search}` }}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
-              >
-                Masuk
-              </Link>
-            ) : null)}
+          {isAdmin && (
+            <Link
+              to="/admin/orders"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-gray-800"
+            >
+              <LayoutDashboard className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Admin Panel</span>
+            </Link>
+          )}
 
-          {/* BARU: Link Pesanan Saya */}
-          {showBuyerLinks && (
+          {isAuthenticated && (
             <Link
               to="/orders"
               aria-current={isOrdersPath ? "page" : undefined}
@@ -193,6 +200,35 @@ export const StorefrontNavbar = ({
               </span>
             )}
           </Link>
+
+          {userStatus !== "loading" &&
+            (user ? (
+              <div className="items-center hidden gap-2 md:flex">
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-gray-100 px-2.5 py-2 text-xs font-medium text-gray-700">
+                  <User className="size-3.5 text-gray-500" aria-hidden="true" />
+                  <span className="truncate max-w-32">{user.email}</span>
+                </span>
+
+                <button
+                  type="button"
+                  disabled={isLoggingOut}
+                  onClick={() => logout()}
+                  aria-label="Keluar dari akun"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-2.5 py-2 text-xs font-medium text-gray-600 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                >
+                  <LogOut className="size-3.5" aria-hidden="true" />
+                  <span>{isLoggingOut ? "..." : "Keluar"}</span>
+                </button>
+              </div>
+            ) : (
+              <Link
+                to="/account"
+                state={{ from: `${location.pathname}${location.search}` }}
+                className="px-3 py-2 text-xs font-semibold text-gray-800 bg-white border border-gray-300 rounded-xl hover:border-gray-900"
+              >
+                Masuk
+              </Link>
+            ))}
         </div>
       </div>
 
@@ -224,8 +260,19 @@ export const StorefrontNavbar = ({
               );
             })}
 
-            {/* BARU: Link Pesanan Saya di menu mobile */}
-            {showBuyerLinks && (
+            {isAdmin && (
+              <li className="pt-1 border-t border-gray-100">
+                <Link
+                  to="/admin/orders"
+                  className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-white bg-gray-900 rounded-lg hover:bg-gray-800"
+                >
+                  <LayoutDashboard className="size-4" aria-hidden="true" />
+                  <span>Admin Panel</span>
+                </Link>
+              </li>
+            )}
+
+            {isAuthenticated && (
               <li className="pt-1 border-t border-gray-100">
                 <Link
                   to="/orders"
@@ -239,6 +286,21 @@ export const StorefrontNavbar = ({
                 >
                   Pesanan Saya
                 </Link>
+              </li>
+            )}
+
+            {user && (
+              <li className="flex items-center justify-between border-t border-gray-100 px-3 pt-2.5 text-xs">
+                <span className="text-gray-500 truncate">{user.email}</span>
+                <button
+                  type="button"
+                  disabled={isLoggingOut}
+                  onClick={() => logout()}
+                  className="inline-flex items-center gap-1 font-semibold text-red-600 hover:underline disabled:opacity-50"
+                >
+                  <LogOut className="size-3.5" aria-hidden="true" />
+                  <span>{isLoggingOut ? "Keluar..." : "Keluar"}</span>
+                </button>
               </li>
             )}
           </ul>
