@@ -8,6 +8,7 @@ import cartRoute from "../modules/cart/cart.route";
 import orderRoute from "../modules/order/order.route";
 import catalogRoute from "../modules/catalog/catalog.route";
 import AdminOrderRoute from "../modules/admin-orders/admin-order.route";
+import adminAnalyticsRoute from "../modules/admin-analytics/admin-analytics.route";
 
 
 const v1Router = Router();
@@ -21,6 +22,7 @@ v1Router.use("/category", categoryRoute);
 v1Router.use("/cart", cartRoute);
 v1Router.use("/orders", orderRoute);
 v1Router.use("/catalog", catalogRoute);
+v1Router.use("/admin/analytics", adminAnalyticsRoute);
 
 
 

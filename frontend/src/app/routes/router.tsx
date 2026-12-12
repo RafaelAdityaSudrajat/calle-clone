@@ -28,6 +28,7 @@ import { OrderDetailPage } from "@/pages/order-detail";
 import { AdminOrdersPage } from "@/pages/admin-orders";
 import { AdminOrderDetailPage } from "@/pages/admin-order-detail";
 import { AdminLayout } from "@/widgets/admin-layout";
+import { AdminDashboardPage } from "@/pages/admin-dashboard";
 
 export function AppRouter() {
   return (
@@ -38,6 +39,7 @@ export function AppRouter() {
             <ProtectedRoute allowedRoles={["ADMIN"]} redirectTo="/account" />
           }
         >
+          <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/category" element={<AdminAddCategory />} />
           <Route path="/admin/products" element={<AdminProductsPage />} />
           <Route

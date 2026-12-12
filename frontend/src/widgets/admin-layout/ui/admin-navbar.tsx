@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  BarChart3,
   ExternalLink,
   LogOut,
   Menu,
@@ -36,16 +37,25 @@ export const AdminNavbar = ({
 
   const navItems = [
     {
+      to: "/admin", // BARU: Menu utama Dashboard
+      label: "Dashboard",
+      icon: BarChart3,
+      badge: 0,
+      end: true, // Wajib end=true agar tidak ikut aktif saat membuka /admin/products atau /admin/orders
+    },
+    {
       to: "/admin/products",
       label: "Manajemen Produk",
       icon: Package,
       badge: 0,
+      end: false,
     },
     {
       to: "/admin/orders",
       label: "Manajemen Pesanan",
       icon: ShoppingBag,
       badge: pendingFulfillmentCount,
+      end: false,
     },
   ];
 
@@ -54,10 +64,7 @@ export const AdminNavbar = ({
       <div className="flex items-center justify-between h-16 gap-4 px-4 py-4 mx-auto max-w-7xl sm:px-6 lg:px-8">
         {/* Kiri: Brand Admin + Navigasi Utama Desktop */}
         <div className="flex items-center gap-8">
-          <Link
-            to="/admin/orders"
-            className="flex items-center gap-2.5 text-gray-900"
-          >
+          <Link to="/admin" className="flex items-center gap-2.5 text-gray-900">
             <span className="text-base font-bold tracking-tight">CALLE</span>
             <span className="rounded-md bg-gray-900 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-white uppercase">
               Admin
@@ -75,6 +82,7 @@ export const AdminNavbar = ({
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  end={item.end}
                   className={({ isActive }) =>
                     cn(
                       "inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors",
@@ -170,6 +178,7 @@ export const AdminNavbar = ({
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  end={item.end}
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     cn(
